@@ -57,6 +57,19 @@ public class Team {
     public LocalDate getValidFrom() { return validFrom; }
     public LocalDate getValidTo() { return validTo; }
     public long getRowVersion() { return rowVersion; }
+    public void updateProfile(String code, String name, Instant now) {
+        this.code = required(code, "code", 40);
+        this.name = required(name, "name", 160);
+        touch(now);
+    }
+    public void deactivate(LocalDate effectiveTo, Instant now) {
+        Objects.requireNonNull(effectiveTo, "effectiveTo");
+        if (status != Status.ACTIVE) throw new IllegalArgumentException("Only an active team can be deactivated.");
+        if (effectiveTo.isBefore(validFrom)) throw new IllegalArgumentException("effectiveTo precedes team start.");
+        this.validTo = effectiveTo;
+        this.status = Status.INACTIVE;
+        touch(now);
+    }
     public void touch(Instant now) {
         Instant candidate = Objects.requireNonNull(now, "now");
         this.updatedAtUtc = candidate.isAfter(updatedAtUtc) ? candidate : updatedAtUtc.plusNanos(1_000);

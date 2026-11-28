@@ -47,4 +47,24 @@ public class TeamMembership {
     public LocalDate getValidFrom() { return validFrom; }
     public LocalDate getValidTo() { return validTo; }
     public Status getStatus() { return status; }
+    public long getRowVersion() { return rowVersion; }
+    public Instant getUpdatedAtUtc() { return updatedAtUtc; }
+    public void correctFutureInterval(LocalDate from, LocalDate to, LocalDate today, Instant now) {
+        if (status != Status.ACTIVE || !validFrom.isAfter(today) || from == null || from.isBefore(today)
+                || (to != null && to.isBefore(from))) {
+            throw new IllegalArgumentException("Only future active memberships may be corrected.");
+        }
+        validFrom = from;
+        validTo = to;
+        updatedAtUtc = now;
+    }
+    public void endOn(LocalDate effectiveTo, LocalDate today, Instant now) {
+        if (status != Status.ACTIVE || effectiveTo == null || effectiveTo.isBefore(today)
+                || effectiveTo.isBefore(validFrom)
+                || (validTo != null && effectiveTo.isAfter(validTo))) {
+            throw new IllegalArgumentException("Membership end date must be today or later and within its interval.");
+        }
+        validTo = effectiveTo;
+        updatedAtUtc = now;
+    }
 }

@@ -4,6 +4,8 @@ import com.holidayroster.notification.domain.NotificationOutbox;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -49,6 +51,44 @@ public interface NotificationOutboxRepository extends Repository<NotificationOut
     Optional<NotificationOutbox> findByEventKey(String eventKey);
 
     List<NotificationOutbox> findByRecipientUserAccountIdOrderByCreatedAtUtcDesc(Long recipientUserAccountId);
+    Page<NotificationOutbox> findByRecipientUserAccountIdOrderByCreatedAtUtcDesc(Long recipientUserAccountId, Pageable pageable);
+    long countByRecipientUserAccountIdAndReadAtUtcIsNull(Long recipientUserAccountId);
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            update notification_outbox
+            set read_at_utc = :readAtUtc, updated_at_utc = :readAtUtc
+            where id = :id and recipient_user_account_id = :accountId and read_at_utc is null
+            """, nativeQuery = true)
+    int markRead(@Param("id") Long id, @Param("accountId") Long accountId,
+                 @Param("readAtUtc") LocalDateTime readAtUtc);
 
     List<NotificationOutbox> findByDeliveryStatusOrderByNextAttemptAtUtcAscIdAsc(String deliveryStatus);
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            update notification_outbox
+            set delivery_status = 'PROCESSING', updated_at_utc = :claimedAtUtc
+            where id = :id and delivery_status = 'PENDING'
+              and (next_attempt_at_utc is null or next_attempt_at_utc <= :claimedAtUtc)
+            """, nativeQuery = true)
+    int claimForDelivery(@Param("id") Long id,
+            @Param("claimedAtUtc") LocalDateTime claimedAtUtc);
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            update notification_outbox
+            set delivery_status = :status, attempt_count = :attemptCount,
+                next_attempt_at_utc = :nextAttemptAtUtc, updated_at_utc = :updatedAtUtc
+            where id = :id
+            """, nativeQuery = true)
+    int updateDelivery(
+            @Param("id") Long id,
+            @Param("status") String status,
+            @Param("attemptCount") short attemptCount,
+            @Param("nextAttemptAtUtc") LocalDateTime nextAttemptAtUtc,
+            @Param("updatedAtUtc") LocalDateTime updatedAtUtc);
 }

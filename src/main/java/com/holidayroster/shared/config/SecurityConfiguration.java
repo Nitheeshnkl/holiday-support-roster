@@ -6,6 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -17,9 +21,16 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.beans.factory.ObjectProvider;
 import com.holidayroster.account.security.AccountUserDetailsService;
+import com.holidayroster.account.security.AbsoluteSessionFilter;
 import com.holidayroster.organization.infrastructure.UserAccountRepository;
+import com.holidayroster.organization.infrastructure.EmployeeRepository;
+import com.holidayroster.organization.application.OrganizationBusinessDatePolicy;
 import com.holidayroster.account.infrastructure.AccountAuthorityRepository;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.session.ConcurrentSessionFilter;
+import org.springframework.security.core.session.SessionRegistry;
+import org.springframework.security.core.session.SessionRegistryImpl;
+import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -42,8 +53,11 @@ public class SecurityConfiguration {
     };
 
     @Bean
-    UserDetailsService accountUserDetailsService(ObjectProvider<UserAccountRepository> accounts, ObjectProvider<AccountAuthorityRepository> authorities) {
-        return new AccountUserDetailsService(accounts, authorities);
+    UserDetailsService accountUserDetailsService(ObjectProvider<UserAccountRepository> accounts,
+            ObjectProvider<AccountAuthorityRepository> authorities,
+            ObjectProvider<EmployeeRepository> employees, Clock clock,
+            OrganizationBusinessDatePolicy businessDates) {
+        return new AccountUserDetailsService(accounts, authorities, employees, clock, businessDates);
     }
 
     @Bean
@@ -52,9 +66,22 @@ public class SecurityConfiguration {
     }
 
     @Bean
+    SessionRegistry sessionRegistry() {
+        return new SessionRegistryImpl();
+    }
+
+    @Bean
+    HttpSessionEventPublisher httpSessionEventPublisher() {
+        return new HttpSessionEventPublisher();
+    }
+
+    @Bean
     SecurityFilterChain applicationSecurity(
             HttpSecurity http,
-            JsonMapper objectMapper) throws Exception {
+            JsonMapper objectMapper,
+            SessionRegistry sessionRegistry,
+            Clock clock,
+            @Value("${security.session.absolute-timeout:12h}") Duration absoluteTimeout) throws Exception {
         AuthenticationEntryPoint authenticationEntryPoint = (request, response, exception) ->
                 writeError(request, response, objectMapper, 401,
                         "UNAUTHORIZED", "Authentication required.");
@@ -66,6 +93,15 @@ public class SecurityConfiguration {
                 .cors(AbstractHttpConfigurer::disable)
                 .csrf(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.migrateSession()))
+                .addFilterAt(new ConcurrentSessionFilter(sessionRegistry, event -> {
+                    if (event.getRequest().getSession(false) != null) {
+                        event.getRequest().getSession(false).invalidate();
+                    }
+                    writeError(event.getRequest(), event.getResponse(), objectMapper, 401,
+                            "SESSION_REVOKED", "Session is no longer active.");
+                }), ConcurrentSessionFilter.class)
+                .addFilterBefore(new AbsoluteSessionFilter(clock, absoluteTimeout, objectMapper,
+                        sessionRegistry), CsrfFilter.class)
                 .headers(headers -> headers
                         .contentSecurityPolicy(csp -> csp.policyDirectives(
                                 "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"))

@@ -18,6 +18,7 @@ public interface EmployeeRepository extends Repository<Employee, Long> {
     Page<Employee> findByIdIn(Collection<Long> ids, Pageable pageable);
     java.util.List<Employee> findByIdIn(Collection<Long> ids);
     Page<Employee> findByStatus(Employee.Status status, Pageable pageable);
+    java.util.List<Employee> findByStatus(Employee.Status status);
     Page<Employee> findByIdInAndStatus(Collection<Long> ids, Employee.Status status, Pageable pageable);
     Optional<Employee> findByIdAndStatus(Long id, Employee.Status status);
     boolean existsByEmployeeCodeIgnoreCase(String employeeCode);

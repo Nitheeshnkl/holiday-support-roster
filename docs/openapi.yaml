@@ -56,9 +56,9 @@ paths:
       operationId: v1_requestPasswordReset
       parameters: [{$ref: '#/components/parameters/CsrfToken'}]
       security: []
-      description: Always returns the same response regardless of account existence. Sends a single-use hashed reset token by configured email; token expires after 30 minutes.
+      description: Email-level throttling suppresses repeat delivery but retains the same accepted response regardless of account existence. Requests above the source-IP limit return 429 independently of account existence. Sends a single-use hashed reset token by configured email; token expires after 30 minutes.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordResetRequestInput'}}}}
-      responses: {'202': {description: Request accepted}, '429': {description: Rate limited}}
+      responses: {'202': {description: Request accepted or email-level delivery suppressed}, '429': {description: Source-IP request limit exceeded, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}}
   /api/v1/password-resets:
     post:
       tags: [Session]
@@ -153,8 +153,8 @@ paths:
     get:
       tags: [Employees]
       operationId: v1_listEmployeeTeamMemberships
-      parameters: [{$ref: '#/components/parameters/EmployeeId'}, {$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/PageSize'}]
-      responses: {'200': {description: Effective-dated memberships, content: {application/json: {schema: {$ref: '#/components/schemas/TeamMembershipList'}}}}}
+      parameters: [{$ref: '#/components/parameters/EmployeeId'}]
+      responses: {'200': {description: Effective-dated memberships (legacy unpaginated v1 shape), content: {application/json: {schema: {$ref: '#/components/schemas/V1TeamMembershipList'}}}}}
     post:
       tags: [Employees]
       operationId: v1_createEmployeeTeamMembership
@@ -250,7 +250,7 @@ paths:
     get:
       tags: [Rosters]
       operationId: v1_getRoster
-      parameters: [{$ref: '#/components/parameters/PeriodId'}, {$ref: '#/components/parameters/RosterStatus'}]
+      parameters: [{$ref: '#/components/parameters/PeriodId'}, {$ref: '#/components/parameters/RosterStatus'}, {$ref: '#/components/parameters/RosterVersionQueryId'}]
       responses: {'200': {description: Roster and versions, content: {application/json: {schema: {$ref: '#/components/schemas/Roster'}}}}, '404': {$ref: '#/components/responses/NotFound'}}
   /api/v1/roster-periods/{periodId}/generation-runs:
     get:
@@ -322,7 +322,7 @@ paths:
       tags: [Rosters]
       operationId: v1_createRosterRevision
       summary: Create a reasoned correction version from a published version
-      description: Requires ROSTER.REVISE in scope. Works for open or closed periods. Creates a draft child version; does not change effective published state. Preserve the prior version. Revision initiator cannot publish the new version; another actor with ROSTER.PUBLISH must validate and publish. Revalidates current availability, eligibility and staffing. Holiday date/staffing changes and cancellation after publication use this workflow; cancellation is represented by status, never deletion. Source published version ID is unique per idempotency key.
+      description: Requires ROSTER.REVISE in scope. If-Match must equal the current row-version ETag of the source published version; the source is locked while this precondition is checked and a stale value returns 409. Works for open or closed periods. Creates a draft child version; does not change effective published state. Preserve the prior version. Revision initiator cannot publish the new version; another actor with ROSTER.PUBLISH must validate and publish. Revalidates current availability, eligibility and staffing. Holiday date/staffing changes and cancellation after publication use this workflow; cancellation is represented by status, never deletion. Source published version ID is unique per idempotency key.
       parameters: [{$ref: '#/components/parameters/VersionId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/CsrfToken'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RosterRevisionInput'}}}}
       responses: {'201': {description: Draft revision created, content: {application/json: {schema: {$ref: '#/components/schemas/RosterVersion'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
@@ -486,9 +486,9 @@ paths:
       operationId: requestPasswordReset
       parameters: [{$ref: '#/components/parameters/CsrfToken'}]
       security: []
-      description: Always returns the same response regardless of account existence. Sends a single-use hashed reset token by configured email; token expires after 30 minutes.
+      description: Email-level throttling suppresses repeat delivery but retains the same accepted response regardless of account existence. Requests above the source-IP limit return 429 independently of account existence. Sends a single-use hashed reset token by configured email; token expires after 30 minutes.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordResetRequestInput'}}}}
-      responses: {'202': {description: Request accepted}, '429': {description: Rate limited}}
+      responses: {'202': {description: Request accepted or email-level delivery suppressed}, '429': {description: Source-IP request limit exceeded, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}}
   /api/v2/password-resets:
     post:
       tags: [Session]
@@ -569,6 +569,14 @@ paths:
       parameters: [{$ref: '#/components/parameters/EmployeeId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/CsrfToken'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EmployeeInput'}}}}
       responses: {'200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/Employee'}}}}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /api/v2/employees/{employeeId}/lifecycle:
+    patch:
+      tags: [Employees]
+      operationId: setEmployeeLifecycle
+      description: Requires ORG.USER.MANAGE with ORG scope. Deactivation revokes active sessions and prevents future authentication and roster eligibility; published history is retained.
+      parameters: [{$ref: '#/components/parameters/EmployeeId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/CsrfToken'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EmployeeLifecycleInput'}}}}
+      responses: {'200': {description: Employee lifecycle updated, content: {application/json: {schema: {$ref: '#/components/schemas/Employee'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}}
   /api/v2/teams:
     get:
       tags: [Employees]
@@ -583,6 +591,14 @@ paths:
       parameters: [{$ref: '#/components/parameters/CsrfToken'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamInput'}}}}
       responses: {'201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Team'}}}}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /api/v2/teams/{teamId}:
+    patch:
+      tags: [Employees]
+      operationId: updateTeam
+      description: Requires ORG.TEAM.MANAGE. Deactivation is effective-dated and is rejected while any Team Lead assignment or membership extends past the requested end date. A deactivated team is not reactivated; create a successor team.
+      parameters: [{$ref: '#/components/parameters/TeamId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/CsrfToken'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamUpdateInput'}}}}
+      responses: {'200': {description: Team updated, content: {application/json: {schema: {$ref: '#/components/schemas/Team'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
   /api/v2/employees/{employeeId}/team-memberships:
     get:
       tags: [Employees]
@@ -597,6 +613,35 @@ paths:
       parameters: [{$ref: '#/components/parameters/EmployeeId'}, {$ref: '#/components/parameters/CsrfToken'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamMembershipInput'}}}}
       responses: {'201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/TeamMembership'}}}}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /api/v2/employees/{employeeId}/team-memberships/{membershipId}:
+    patch:
+      tags: [Employees]
+      operationId: correctFutureTeamMembership
+      description: Requires ORG.MEMBERSHIP.MANAGE. Only future membership intervals may be corrected; a reason is audited and past membership history is not rewritten.
+      parameters: [{$ref: '#/components/parameters/EmployeeId'}, {$ref: '#/components/parameters/MembershipId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/CsrfToken'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamMembershipCorrectionInput'}}}}
+      responses: {'200': {description: Membership corrected, content: {application/json: {schema: {$ref: '#/components/schemas/TeamMembership'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /api/v2/employees/{employeeId}/team-memberships/{membershipId}/end:
+    post:
+      tags: [Employees]
+      operationId: endTeamMembership
+      description: Requires ORG.MEMBERSHIP.MANAGE. Sets an inclusive end date no earlier than today. The end reason is audited and the membership row is retained.
+      parameters: [{$ref: '#/components/parameters/EmployeeId'}, {$ref: '#/components/parameters/MembershipId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/CsrfToken'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamMembershipEndInput'}}}}
+      responses: {'200': {description: Membership ended, content: {application/json: {schema: {$ref: '#/components/schemas/TeamMembership'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /api/v2/organization/settings:
+    get:
+      tags: [Employees]
+      operationId: getOrganizationSettings
+      description: Requires organization-scoped administrator read access. Returns 404 until the singleton organization settings row is initialized.
+      responses: {'200': {description: Organization settings, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/OrganizationSettings'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}}
+    put:
+      tags: [Employees]
+      operationId: putOrganizationSettings
+      description: Requires ORG.USER.MANAGE with ORG scope and Admin role. Initializes the singleton settings record when If-Match is omitted; subsequent updates require its current ETag. Timezone must be a valid IANA zone.
+      parameters: [{$ref: '#/components/parameters/IfMatchOptional'}, {$ref: '#/components/parameters/CsrfToken'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OrganizationSettingsInput'}}}}
+      responses: {'200': {description: Settings saved, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/OrganizationSettings'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
   /api/v2/authorization/roles:
     get:
       tags: [Employees]
@@ -646,9 +691,30 @@ paths:
     post:
       tags: [Availability]
       operationId: createAvailability
+      description: Creates own availability by default. Supplying employeeId requires AVAILABILITY.MANAGE_ON_BEHALF and an active explicit grant covering the full date interval.
       parameters: [{$ref: '#/components/parameters/CsrfToken'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AvailabilityInput'}}}}
       responses: {'201': {description: Recorded, content: {application/json: {schema: {$ref: '#/components/schemas/Availability'}}}}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /api/v2/availability/on-behalf-grants:
+    get:
+      tags: [Availability]
+      operationId: listAvailabilityOnBehalfGrants
+      description: Requires organization-scoped administrator access. Includes active, expired, and revoked grant history.
+      responses: {'200': {description: Availability delegation grants, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/AvailabilityOnBehalfGrant'}}}}}, '403': {$ref: '#/components/responses/Forbidden'}}
+    post:
+      tags: [Availability]
+      operationId: createAvailabilityOnBehalfGrant
+      description: Requires organization-scoped administrator access. Grants a specific active user account authority over one employee's availability for an inclusive date interval; self-grants and overlapping active grants are rejected.
+      parameters: [{$ref: '#/components/parameters/CsrfToken'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AvailabilityOnBehalfGrantInput'}}}}
+      responses: {'201': {description: Grant created, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/AvailabilityOnBehalfGrant'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /api/v2/availability/on-behalf-grants/{grantId}/revoke:
+    post:
+      tags: [Availability]
+      operationId: revokeAvailabilityOnBehalfGrant
+      parameters: [{$ref: '#/components/parameters/AvailabilityGrantId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/CsrfToken'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AvailabilityGrantRevocationInput'}}}}
+      responses: {'200': {description: Grant revoked, content: {application/json: {schema: {$ref: '#/components/schemas/AvailabilityOnBehalfGrant'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}}
   /api/v2/availability/{availabilityId}/withdraw:
     post:
       tags: [Availability]
@@ -686,7 +752,7 @@ paths:
     get:
       tags: [Rosters]
       operationId: getRoster
-      parameters: [{$ref: '#/components/parameters/PeriodId'}, {$ref: '#/components/parameters/RosterStatus'}]
+      parameters: [{$ref: '#/components/parameters/PeriodId'}, {$ref: '#/components/parameters/RosterStatus'}, {$ref: '#/components/parameters/RosterVersionQueryId'}]
       responses: {'200': {description: Roster and versions, content: {application/json: {schema: {$ref: '#/components/schemas/Roster'}}}}, '404': {$ref: '#/components/responses/NotFound'}}
   /api/v2/roster-periods/{periodId}/generation-runs:
     get:
@@ -758,7 +824,7 @@ paths:
       tags: [Rosters]
       operationId: createRosterRevision
       summary: Create a reasoned correction version from a published version
-      description: Requires ROSTER.REVISE in scope. Works for open or closed periods. Creates a draft child version; does not change effective published state. Preserve the prior version. Revision initiator cannot publish the new version; another actor with ROSTER.PUBLISH must validate and publish. Revalidates current availability, eligibility and staffing. Holiday date/staffing changes and cancellation after publication use this workflow; cancellation is represented by status, never deletion. Source published version ID is unique per idempotency key.
+      description: Requires ROSTER.REVISE in scope. If-Match must equal the current row-version ETag of the source published version; the source is locked while this precondition is checked and a stale value returns 409. Works for open or closed periods. Creates a draft child version; does not change effective published state. Preserve the prior version. Revision initiator cannot publish the new version; another actor with ROSTER.PUBLISH must validate and publish. Revalidates current availability, eligibility and staffing. Holiday date/staffing changes and cancellation after publication use this workflow; cancellation is represented by status, never deletion. Source published version ID is unique per idempotency key.
       parameters: [{$ref: '#/components/parameters/VersionId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/CsrfToken'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RosterRevisionInput'}}}}
       responses: {'201': {description: Draft revision created, content: {application/json: {schema: {$ref: '#/components/schemas/RosterVersion'}}}}, '403': {$ref: '#/components/responses/Forbidden'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
@@ -926,12 +992,35 @@ paths:
       parameters: [{$ref: '#/components/parameters/TeamId'}, {$ref: '#/components/parameters/TeamLeadAssignmentId'}, {$ref: '#/components/parameters/IfMatch'}, {$ref: '#/components/parameters/CsrfToken'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeamLeadAssignmentCorrectionInput'}}}}
       responses: {'200': {description: Corrected assignment, headers: {ETag: {schema: {type: string}}}, content: {application/json: {schema: {$ref: '#/components/schemas/TeamLeadAssignment'}}}}, '400': {description: Malformed request}, '401': {$ref: '#/components/responses/Unauthorized'}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /api/v2/standby-vacancies:
+    get:
+      tags: [Rosters]
+      operationId: listStandbyVacancies
+      description: Requires ROSTER.READ and organization scope. Returns explicit Standby vacancies created by approved Standby-to-Primary replacements, including resolved history; filter by OPEN or RESOLVED.
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [OPEN, RESOLVED]}
+      responses: {'200': {description: Manager-resolvable Standby vacancies, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/StandbyVacancy'}}}}}, '401': {$ref: '#/components/responses/Unauthorized'}, '403': {$ref: '#/components/responses/Forbidden'}}
+  /api/v2/standby-vacancies/{vacancyId}/resolve:
+    post:
+      tags: [Rosters]
+      operationId: resolveStandbyVacancy
+      description: Requires ROSTER.MANUAL_ASSIGN and organization scope. Manually assigns an eligible, available employee to the exact vacant Standby slot in its draft revision. Reason, actor and time are audited. If-Match is the roster-version ETag. The resulting revision must still be published by a different authorized actor; publication is blocked while any vacancy is open or any configured slot is unfilled. No automatic refill occurs.
+      parameters:
+        - {name: vacancyId, in: path, required: true, schema: {type: integer, format: int64}}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - {$ref: '#/components/parameters/CsrfToken'}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StandbyVacancyResolutionInput'}}}}
+      responses: {'200': {description: Vacancy resolved, headers: {ETag: {$ref: '#/components/headers/ETag'}}, content: {application/json: {schema: {$ref: '#/components/schemas/StandbyVacancy'}}}}, '401': {$ref: '#/components/responses/Unauthorized'}, '403': {$ref: '#/components/responses/Forbidden'}, '404': {$ref: '#/components/responses/NotFound'}, '409': {$ref: '#/components/responses/Conflict'}, '422': {$ref: '#/components/responses/ValidationError'}}
 components:
   securitySchemes: {sessionCookie: {type: apiKey, in: cookie, name: JSESSIONID, description: HttpOnly Spring Security session cookie; CSRF token required for state-changing browser requests.}}
   parameters:
     GrantId: {name: grantId, in: path, required: true, schema: {type: integer, format: int64}}
+    AvailabilityGrantId: {name: grantId, in: path, required: true, schema: {type: integer, format: int64}}
     EmployeeId: {name: employeeId, in: path, required: true, schema: {type: integer, format: int64}}
     TeamId: {name: teamId, in: path, required: true, schema: {type: integer, format: int64}}
+    MembershipId: {name: membershipId, in: path, required: true, schema: {type: integer, format: int64}}
     TeamLeadAssignmentId: {name: assignmentId, in: path, required: true, schema: {type: integer, format: int64}}
     EmployeeIdOptional: {name: employeeId, in: query, schema: {type: integer, format: int64}}
     HolidayId: {name: holidayId, in: path, required: true, schema: {type: integer, format: int64}}
@@ -952,10 +1041,12 @@ components:
     ToDate: {name: toDate, in: query, schema: {type: string, format: date}}
     Search: {name: q, in: query, schema: {type: string, maxLength: 200}}
     RosterStatus: {name: status, in: query, schema: {type: string, enum: [DRAFT, REVIEWED, PUBLISHED]}}
+    RosterVersionQueryId: {name: versionId, in: query, description: Select a specific version in the period, including superseded historical versions. When supplied, status must be omitted or match the selected version's current lifecycle status when that status is DRAFT, REVIEWED, or PUBLISHED., schema: {type: integer, format: int64}}
     ReplacementStatus: {name: status, in: query, schema: {type: string, enum: [SUBMITTED, AWAITING_MANAGER_DECISION, APPROVED, REJECTED, UNRESOLVED_STAFFING_GAP, CANCELLED]}}
     DutyDimension: {name: dimension, in: query, required: true, schema: {type: string, enum: [EFFECTIVE_PUBLISHED_PRIMARY_CREDIT, FUTURE_PUBLISHED_PRIMARY, STANDBY_ASSIGNMENT, STANDBY_ACTIVATION, DRAFT_ASSIGNMENT, REPLACED_ASSIGNMENT, CANCELLED_ASSIGNMENT]}}
     CsrfToken: {name: X-CSRF-TOKEN, in: header, required: true, schema: {type: string}, description: Session-backed token returned by GET /api/v2/session/csrf; required for every unsafe request including public auth operations.}
     IfMatch: {name: If-Match, in: header, required: true, schema: {type: string}, description: Current row/version ETag; stale value returns 409.}
+    IfMatchOptional: {name: If-Match, in: header, required: false, schema: {type: string}, description: Omit only when initializing a resource that does not yet exist; required for updates.}
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 128}}
   responses:
     Unauthorized: {description: Authentication required, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
@@ -963,6 +1054,8 @@ components:
     NotFound: {description: Resource not visible or not found, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
     Conflict: {description: State, idempotency, or optimistic-lock conflict, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
     ValidationError: {description: Field or business validation failed, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  headers:
+    ETag: {description: Current row version for subsequent If-Match updates., schema: {type: string}}
   schemas:
     LoginRequest: {type: object, required: [username, password], properties: {username: {type: string, maxLength: 255}, password: {type: string, format: password, writeOnly: true}}}
     PasswordValue: {type: string, format: password, minLength: 12, maxLength: 72, description: At least 12 characters and no more than 72 UTF-8 bytes; BCrypt cost 12.}
@@ -971,6 +1064,7 @@ components:
     PasswordResetInput: {type: object, required: [token, newPassword], properties: {token: {type: string, writeOnly: true}, newPassword: {$ref: '#/components/schemas/PasswordValue'}}}
     AccountActivationInput: {type: object, required: [token, newPassword], properties: {token: {type: string, writeOnly: true}, newPassword: {$ref: '#/components/schemas/PasswordValue'}}}
     AccountStatusInput: {type: object, required: [active], properties: {active: {type: boolean}}}
+    EmployeeLifecycleInput: {type: object, required: [active], properties: {active: {type: boolean}}}
     ApprovalGrantInput: {type: object, required: [userAccountId, scopeType, validFrom, validUntil, reason], properties: {userAccountId: {type: integer, format: int64}, scopeType: {type: string, enum: [ORGANISATION, TEAM]}, scopeId: {type: integer, format: int64, nullable: true}, validFrom: {type: string, format: date}, validUntil: {type: string, format: date}, reason: {type: string, minLength: 1, maxLength: 1000}}}
     ApprovalGrant: {type: object, properties: {id: {type: integer, format: int64, readOnly: true}, userAccountId: {type: integer, format: int64, readOnly: true}, permission: {type: string, enum: [REPLACEMENT.APPROVE], readOnly: true}, scopeType: {type: string, readOnly: true}, scopeId: {type: integer, format: int64, nullable: true, readOnly: true}, validFrom: {type: string, format: date, readOnly: true}, validUntil: {type: string, format: date, readOnly: true}, grantedByUserAccountId: {type: integer, format: int64, readOnly: true}, reason: {type: string, readOnly: true}, status: {type: string, enum: [ACTIVE, REVOKED, EXPIRED], readOnly: true}}}
     ApprovalGrantList: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/ApprovalGrant'}}, page: {$ref: '#/components/schemas/PageMeta'}}}
@@ -984,12 +1078,18 @@ components:
     EmployeeInput: {type: object, required: [employeeCode, firstName, lastName, workEmail, employmentStartDate], properties: {employeeCode: {type: string, maxLength: 40}, firstName: {type: string, minLength: 1, maxLength: 100}, lastName: {type: string, minLength: 1, maxLength: 100}, workEmail: {type: string, format: email, maxLength: 254, description: Mandatory and unique per employee.}, employmentStartDate: {type: string, format: date}, employmentEndDate: {type: string, format: date, nullable: true}, rotationEligibleFrom: {type: string, format: date, nullable: true}, rotationEligibleTo: {type: string, format: date, nullable: true}}, description: Eligibility bounds are inclusive and independent of employment dates; both absent means ineligible.}
     Employee: {allOf: [{$ref: '#/components/schemas/EmployeeInput'}, {type: object, required: [id, displayName, active, rowVersion], properties: {id: {type: integer, format: int64, readOnly: true}, displayName: {type: string, readOnly: true, description: Derived from firstName and lastName.}, active: {type: boolean, readOnly: true}, rowVersion: {type: integer, format: int64, readOnly: true}}}]}
     EmployeePage: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Employee'}}, page: {$ref: '#/components/schemas/PageMeta'}}}
-    Team: {type: object, properties: {id: {type: integer, format: int64}, code: {type: string}, name: {type: string}, active: {type: boolean}}}
+    Team: {type: object, properties: {id: {type: integer, format: int64}, code: {type: string}, name: {type: string}, active: {type: boolean}, effectiveFrom: {type: string, format: date}, effectiveTo: {type: string, format: date, nullable: true}, rowVersion: {type: integer, format: int64}}}
     V1TeamInput: {type: object, required: [code, name], properties: {code: {type: string, maxLength: 40}, name: {type: string, maxLength: 160}}}
     TeamInput: {type: object, required: [code, name], properties: {code: {type: string, maxLength: 40}, name: {type: string, maxLength: 120}}}
+    TeamUpdateInput: {type: object, required: [code, name, active], properties: {code: {type: string, maxLength: 40}, name: {type: string, maxLength: 120}, active: {type: boolean}, effectiveTo: {type: string, format: date, nullable: true}}}
     TeamList: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Team'}}, page: {$ref: '#/components/schemas/PageMeta'}}}
     TeamMembershipInput: {type: object, required: [teamId, effectiveFrom], properties: {teamId: {type: integer, format: int64}, effectiveFrom: {type: string, format: date}, effectiveTo: {type: string, format: date, nullable: true}}}
-    TeamMembership: {allOf: [{$ref: '#/components/schemas/TeamMembershipInput'}, {type: object, properties: {id: {type: integer, format: int64}, employeeId: {type: integer, format: int64}, status: {type: string}}}]}
+    TeamMembership: {allOf: [{$ref: '#/components/schemas/TeamMembershipInput'}, {type: object, properties: {id: {type: integer, format: int64}, employeeId: {type: integer, format: int64}, status: {type: string}, rowVersion: {type: integer, format: int64}}}]}
+    TeamMembershipCorrectionInput: {type: object, required: [effectiveFrom, reason], properties: {effectiveFrom: {type: string, format: date}, effectiveTo: {type: string, format: date, nullable: true}, reason: {type: string, minLength: 1, maxLength: 500}}}
+    TeamMembershipEndInput: {type: object, required: [effectiveTo, reason], properties: {effectiveTo: {type: string, format: date}, reason: {type: string, minLength: 1, maxLength: 500}}}
+    OrganizationSettingsInput: {type: object, required: [organizationName, timezoneId, localeCode], properties: {organizationName: {type: string, minLength: 1, maxLength: 160}, timezoneId: {type: string, maxLength: 64, description: Valid IANA timezone identifier}, localeCode: {type: string, minLength: 1, maxLength: 16}}}
+    OrganizationSettings: {type: object, properties: {id: {type: integer, format: int64, readOnly: true}, organizationName: {type: string}, timezoneId: {type: string}, localeCode: {type: string}, rowVersion: {type: integer, format: int64, readOnly: true}}}
+    V1TeamMembershipList: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/TeamMembership'}}}}
     TeamMembershipList: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/TeamMembership'}}, page: {$ref: '#/components/schemas/PageMeta'}}}
     TeamLeadAssignmentInput: {type: object, required: [employeeId, effectiveFrom], properties: {employeeId: {type: integer, format: int64}, effectiveFrom: {type: string, format: date}}}
     TeamLeadReplacementInput: {type: object, required: [employeeId, effectiveFrom], properties: {employeeId: {type: integer, format: int64}, effectiveFrom: {type: string, format: date}}}
@@ -1005,7 +1105,10 @@ components:
     HolidayInput: {type: object, required: [name, holidayDate, primaryCount, standbyCount], properties: {name: {type: string, maxLength: 160}, holidayDate: {type: string, format: date}, primaryCount: {type: integer, minimum: 1}, standbyCount: {type: integer, minimum: 0}, dutyWindowStart: {type: string, format: date-time, nullable: true}, dutyWindowEnd: {type: string, format: date-time, nullable: true}}}
     Holiday: {allOf: [{$ref: '#/components/schemas/HolidayInput'}, {type: object, properties: {id: {type: integer, format: int64, readOnly: true}, status: {type: string, enum: [ACTIVE, INACTIVE, CANCELLED], readOnly: true}, rowVersion: {type: integer, format: int64, readOnly: true}}}]}
     HolidayList: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Holiday'}}, page: {$ref: '#/components/schemas/PageMeta'}}}
-    AvailabilityInput: {type: object, required: [availabilityType, startDate, endDate], properties: {availabilityType: {type: string, enum: [AVAILABLE, UNAVAILABLE]}, startDate: {type: string, format: date}, endDate: {type: string, format: date}, reasonCode: {type: string, maxLength: 40, nullable: true}, note: {type: string, maxLength: 500, nullable: true}}}
+    AvailabilityInput: {type: object, required: [availabilityType, startDate, endDate], properties: {employeeId: {type: integer, format: int64, nullable: true, description: Omit for own availability; supplying another employee requires an active scoped grant}, availabilityType: {type: string, enum: [AVAILABLE, UNAVAILABLE]}, startDate: {type: string, format: date}, endDate: {type: string, format: date}, reasonCode: {type: string, maxLength: 40, nullable: true}, note: {type: string, maxLength: 500, nullable: true}}}
+    AvailabilityOnBehalfGrantInput: {type: object, required: [granteeUserAccountId, employeeId, validFrom, validTo], properties: {granteeUserAccountId: {type: integer, format: int64}, employeeId: {type: integer, format: int64}, validFrom: {type: string, format: date}, validTo: {type: string, format: date}}}
+    AvailabilityGrantRevocationInput: {type: object, required: [reason], properties: {reason: {type: string, minLength: 1, maxLength: 500}}}
+    AvailabilityOnBehalfGrant: {type: object, properties: {id: {type: integer, format: int64, readOnly: true}, granteeUserAccountId: {type: integer, format: int64}, employeeId: {type: integer, format: int64}, validFrom: {type: string, format: date}, validTo: {type: string, format: date}, grantedByUserAccountId: {type: integer, format: int64, readOnly: true}, createdAtUtc: {type: string, format: date-time, readOnly: true}, revokedAtUtc: {type: string, format: date-time, nullable: true, readOnly: true}, rowVersion: {type: integer, format: int64, readOnly: true}}}
     Availability: {allOf: [{$ref: '#/components/schemas/AvailabilityInput'}, {type: object, properties: {id: {type: integer, format: int64, readOnly: true}, employeeId: {type: integer, format: int64, readOnly: true}, status: {type: string, enum: [ACTIVE, CANCELLED, SUPERSEDED], readOnly: true}, rowVersion: {type: integer, format: int64, readOnly: true}}}]}
     AvailabilityList: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Availability'}}, page: {$ref: '#/components/schemas/PageMeta'}}}
     RosterPeriodInput: {type: object, required: [periodCode, periodName, startDate, endDate], properties: {periodCode: {type: string, maxLength: 40}, periodName: {type: string, maxLength: 120}, startDate: {type: string, format: date}, endDate: {type: string, format: date}}}
@@ -1026,7 +1129,9 @@ components:
     ReplacementRequestInput: {type: object, required: [originalAssignmentId, reason], properties: {originalAssignmentId: {type: integer, format: int64}, reason: {type: string, minLength: 1, maxLength: 1000}}}
     ReplacementDecisionInput: {type: object, required: [decision, reason], properties: {decision: {type: string, enum: [APPROVED, REJECTED]}, replacementEmployeeId: {type: integer, format: int64, nullable: true}, reason: {type: string, minLength: 1, maxLength: 1000}}}
     ReplacementDecision: {type: object, required: [decision, approverUserAccountId, decisionReason, validationResult, rosterVersionIdAtDecision, decidedAtUtc], properties: {decision: {type: string, enum: [APPROVED, REJECTED], readOnly: true}, approverUserAccountId: {type: integer, format: int64, readOnly: true}, approverDisplayName: {type: string, nullable: true, readOnly: true}, selectedReplacementEmployeeId: {type: integer, format: int64, nullable: true, readOnly: true}, selectedReplacementDisplayName: {type: string, nullable: true, readOnly: true}, decisionReason: {type: string, readOnly: true}, validationResult: {type: string, readOnly: true}, rosterVersionIdAtDecision: {type: integer, format: int64, readOnly: true}, decidedAtUtc: {type: string, format: date-time, readOnly: true}}}
-    ReplacementRequest: {type: object, required: [id, requestCode, originalAssignmentId, requestedForEmployeeId, requestReason, status, submittedAtUtc, rowVersion, decisions], properties: {id: {type: integer, format: int64, readOnly: true}, requestCode: {type: string, readOnly: true}, originalAssignmentId: {type: integer, format: int64, readOnly: true}, requestedForEmployeeId: {type: integer, format: int64, readOnly: true}, requesterUserAccountId: {type: integer, format: int64, nullable: true, readOnly: true}, requesterDisplayName: {type: string, nullable: true, readOnly: true}, requestedForDisplayName: {type: string, nullable: true, readOnly: true}, holidayId: {type: integer, format: int64, readOnly: true}, holidayDate: {type: string, format: date, readOnly: true}, slotType: {type: string, enum: [PRIMARY, STANDBY], readOnly: true}, slotNumber: {type: integer, readOnly: true}, requestReason: {type: string, readOnly: true}, status: {type: string, enum: [SUBMITTED, AWAITING_MANAGER_DECISION, APPROVED, REJECTED, UNRESOLVED_STAFFING_GAP, CANCELLED], readOnly: true}, suggestedStandbyAssignmentId: {type: integer, format: int64, nullable: true, readOnly: true}, selectedReplacementEmployeeId: {type: integer, format: int64, nullable: true, readOnly: true}, selectedReplacementDisplayName: {type: string, nullable: true, readOnly: true}, submittedAtUtc: {type: string, format: date-time, readOnly: true}, resolvedAtUtc: {type: string, format: date-time, nullable: true, readOnly: true}, rowVersion: {type: integer, format: int64, readOnly: true}, staffingGap: {type: boolean, readOnly: true}, decisions: {type: array, items: {$ref: '#/components/schemas/ReplacementDecision'}, readOnly: true}}}
+    ReplacementRequest: {type: object, required: [id, requestCode, originalAssignmentId, requestedForEmployeeId, requestReason, status, submittedAtUtc, rowVersion, decisions], properties: {id: {type: integer, format: int64, readOnly: true}, requestCode: {type: string, readOnly: true}, originalAssignmentId: {type: integer, format: int64, readOnly: true}, requestedForEmployeeId: {type: integer, format: int64, readOnly: true}, requesterUserAccountId: {type: integer, format: int64, nullable: true, readOnly: true}, requesterDisplayName: {type: string, nullable: true, readOnly: true}, requestedForDisplayName: {type: string, nullable: true, readOnly: true}, holidayId: {type: integer, format: int64, readOnly: true}, holidayDate: {type: string, format: date, readOnly: true}, slotType: {type: string, enum: [PRIMARY, STANDBY], readOnly: true}, slotNumber: {type: integer, readOnly: true}, requestReason: {type: string, readOnly: true}, status: {type: string, enum: [SUBMITTED, AWAITING_MANAGER_DECISION, APPROVED, REJECTED, UNRESOLVED_STAFFING_GAP, CANCELLED], readOnly: true}, suggestedStandbyAssignmentId: {type: integer, format: int64, nullable: true, readOnly: true}, selectedReplacementEmployeeId: {type: integer, format: int64, nullable: true, readOnly: true}, selectedReplacementDisplayName: {type: string, nullable: true, readOnly: true}, submittedAtUtc: {type: string, format: date-time, readOnly: true}, resolvedAtUtc: {type: string, format: date-time, nullable: true, readOnly: true}, rowVersion: {type: integer, format: int64, readOnly: true}, staffingGap: {type: boolean, readOnly: true}, standbyVacancyId: {type: integer, format: int64, nullable: true, readOnly: true}, standbyVacancyStatus: {type: string, enum: [OPEN, RESOLVED], nullable: true, readOnly: true}, decisions: {type: array, items: {$ref: '#/components/schemas/ReplacementDecision'}, readOnly: true}}}
+    StandbyVacancyResolutionInput: {type: object, required: [employeeId, reason], properties: {employeeId: {type: integer, format: int64}, reason: {type: string, minLength: 1, maxLength: 1000}}}
+    StandbyVacancy: {type: object, required: [id, replacementRequestId, sourceStandbyAssignmentId, rosterVersionId, rosterSlotId, holidayId, promotedEmployeeId, status, rowVersion], properties: {id: {type: integer, format: int64, readOnly: true}, replacementRequestId: {type: integer, format: int64, readOnly: true}, sourceStandbyAssignmentId: {type: integer, format: int64, readOnly: true}, rosterVersionId: {type: integer, format: int64, readOnly: true}, rosterSlotId: {type: integer, format: int64, readOnly: true}, holidayId: {type: integer, format: int64, readOnly: true}, promotedEmployeeId: {type: integer, format: int64, readOnly: true}, status: {type: string, enum: [OPEN, RESOLVED], readOnly: true}, resolvedByUserAccountId: {type: integer, format: int64, nullable: true, readOnly: true}, selectedEmployeeId: {type: integer, format: int64, nullable: true, readOnly: true}, resolutionReason: {type: string, nullable: true, readOnly: true}, resolvedAtUtc: {type: string, format: date-time, nullable: true, readOnly: true}, rowVersion: {type: integer, format: int64, readOnly: true}}}
     ReplacementRequestList: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/ReplacementRequest'}}, page: {$ref: '#/components/schemas/PageMeta'}}}
     CandidateList: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Candidate'}}, page: {$ref: '#/components/schemas/PageMeta'}}}
     Candidate: {type: object, properties: {employeeId: {type: integer, format: int64}, displayName: {type: string}, suggestedStandby: {type: boolean}, eligible: {type: boolean}, available: {type: boolean}, exclusionReason: {type: string, nullable: true}}}

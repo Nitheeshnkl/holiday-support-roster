@@ -26,6 +26,11 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+
+app:
+  organization:
+    # Required until the authorized administrator initializes organisation_setting.
+    timezone: ${ORGANIZATION_TIMEZONE:}
   sql:
     init:
       mode: never
@@ -38,6 +43,25 @@ server:
         http-only: true
         secure: ${SESSION_COOKIE_SECURE:true}
         same-site: lax
+
+security:
+  session:
+    absolute-timeout: 12h
+  login-throttle:
+    # Set to a deployment-specific random secret (at least 32 bytes) and share it across instances.
+    hmac-secret: ${LOGIN_THROTTLE_HMAC_SECRET:}
+    window-seconds: ${LOGIN_THROTTLE_WINDOW_SECONDS:300}
+    account-max-attempts: ${LOGIN_THROTTLE_ACCOUNT_MAX_ATTEMPTS:30}
+    ip-max-attempts: ${LOGIN_THROTTLE_IP_MAX_ATTEMPTS:120}
+    account-failure-threshold: ${LOGIN_THROTTLE_ACCOUNT_FAILURE_THRESHOLD:10}
+    account-lock-seconds: ${LOGIN_THROTTLE_ACCOUNT_LOCK_SECONDS:900}
+    ip-block-seconds: ${LOGIN_THROTTLE_IP_BLOCK_SECONDS:60}
+    base-delay-ms: ${LOGIN_THROTTLE_BASE_DELAY_MS:250}
+    max-delay-ms: ${LOGIN_THROTTLE_MAX_DELAY_MS:30000}
+  password-reset-throttle:
+    window-seconds: ${PASSWORD_RESET_THROTTLE_WINDOW_SECONDS:900}
+    email-max-attempts: ${PASSWORD_RESET_THROTTLE_EMAIL_MAX_ATTEMPTS:3}
+    ip-max-attempts: ${PASSWORD_RESET_THROTTLE_IP_MAX_ATTEMPTS:20}
 
 management:
   endpoints:
@@ -56,10 +80,14 @@ management:
       enabled: true
 
 # Provision DB_APP_USERNAME separately from DB_MIGRATION_USERNAME; never use migration credentials at runtime.
-# Provision runtime DML by table outside Flyway: mutable organization/account/outbox rows require
-# SELECT/INSERT/UPDATE; append-only audit_event and notification_delivery require SELECT/INSERT only.
-# Do not grant runtime DELETE or schema/DDL privileges. DB_MIGRATION_USERNAME alone receives
-# the schema privileges required by Flyway.
+# Provision runtime DML by table outside Flyway: mutable organization/account/outbox and
+# roster_period/roster_version/generation_run/assignment/approval_authority_grant/
+# replacement_request/standby_vacancy/roster_holiday_requirement_snapshot/
+# login_throttle_bucket rows require SELECT/INSERT/UPDATE; append-only audit_event,
+# generation snapshots, roster slots, replacement_decision, assignment_change,
+# standby_activation, handover reports/items and notification_delivery require SELECT/INSERT only.
+# Do not grant runtime DELETE or schema/DDL privileges.
+# DB_MIGRATION_USERNAME alone receives the schema privileges required by Flyway.
 
 logging:
   level:

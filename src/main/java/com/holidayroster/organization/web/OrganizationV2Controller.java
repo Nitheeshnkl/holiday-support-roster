@@ -75,6 +75,44 @@ public class OrganizationV2Controller {
         return ResponseEntity.ok().eTag(OrganizationService.etag(employee.getRowVersion())).body(EmployeeView.from(employee));
     }
 
+    @PatchMapping("/employees/{employeeId}/lifecycle")
+    @PreAuthorize("@organizationAuthorization.hasOrganizationPermission(authentication, 'ORG.USER.MANAGE', true)")
+    public ResponseEntity<EmployeeView> setEmployeeLifecycle(@PathVariable Long employeeId,
+            @RequestHeader("If-Match") String ifMatch, @Valid @RequestBody EmployeeLifecycleInput input,
+            Authentication authentication) {
+        Employee employee = service.setEmployeeActive(employeeId, ifMatch, input.active(), authentication);
+        return ResponseEntity.ok().eTag(OrganizationService.etag(employee.getRowVersion()))
+                .body(EmployeeView.from(employee));
+    }
+
+    @GetMapping("/authorization/roles")
+    public RoleList listRoles(@RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int pageSize,
+            Authentication authentication) {
+        Page<OrganizationService.RoleView> result = service.listRoles(page, pageSize, authentication);
+        return new RoleList(result.getContent(), PageMeta.from(result));
+    }
+
+    @GetMapping("/employees/{employeeId}/role-assignments")
+    public RoleAssignmentList listRoleAssignments(@PathVariable Long employeeId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "25") @Min(1) @Max(100) int pageSize,
+            Authentication authentication) {
+        Page<OrganizationService.RoleAssignmentView> result =
+                service.listRoleAssignments(employeeId, page, pageSize, authentication);
+        return new RoleAssignmentList(result.getContent(), PageMeta.from(result));
+    }
+
+    @PostMapping("/employees/{employeeId}/role-assignments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public OrganizationService.RoleAssignmentView createRoleAssignment(
+            @PathVariable Long employeeId,
+            @Valid @RequestBody RoleAssignmentInput input,
+            Authentication authentication) {
+        return service.createRoleAssignment(employeeId, input.roleId(), input.effectiveFrom(),
+                input.effectiveTo(), authentication);
+    }
+
     @GetMapping("/teams")
     @PreAuthorize("@organizationAuthorization.hasPermission(authentication, 'ORG.USER.READ')")
     public TeamPage listTeams(@RequestParam(defaultValue = "0") @Min(0) int page,
@@ -88,6 +126,17 @@ public class OrganizationV2Controller {
     @PreAuthorize("@organizationAuthorization.hasOrganizationPermission(authentication, 'ORG.TEAM.MANAGE', true)")
     public TeamView createTeam(@Valid @RequestBody TeamInput input, Authentication authentication) {
         return TeamView.from(service.createTeam(input.code(), input.name(), authentication));
+    }
+
+    @PatchMapping("/teams/{teamId}")
+    @PreAuthorize("@organizationAuthorization.hasOrganizationPermission(authentication, 'ORG.TEAM.MANAGE', true)")
+    public ResponseEntity<TeamView> updateTeam(@PathVariable Long teamId,
+            @RequestHeader("If-Match") String ifMatch, @Valid @RequestBody TeamUpdateInput input,
+            Authentication authentication) {
+        Team team = service.updateTeam(teamId, ifMatch, input.code(), input.name(), input.active(),
+                input.effectiveTo(), authentication);
+        return ResponseEntity.ok().eTag(OrganizationService.etag(team.getRowVersion()))
+                .body(TeamView.from(team));
     }
 
     @GetMapping("/employees/{employeeId}/team-memberships")
@@ -108,6 +157,28 @@ public class OrganizationV2Controller {
             @Valid @RequestBody TeamMembershipInput input, Authentication authentication) {
         return TeamMembershipView.from(service.addMembership(employeeId, input.teamId(), input.effectiveFrom(),
                 input.effectiveTo(), authentication));
+    }
+
+    @PatchMapping("/employees/{employeeId}/team-memberships/{membershipId}")
+    @PreAuthorize("@organizationAuthorization.hasOrganizationPermission(authentication, 'ORG.MEMBERSHIP.MANAGE', true)")
+    public ResponseEntity<TeamMembershipView> correctMembership(@PathVariable Long employeeId,
+            @PathVariable Long membershipId, @RequestHeader("If-Match") String ifMatch,
+            @Valid @RequestBody TeamMembershipCorrectionInput input, Authentication authentication) {
+        TeamMembership membership = service.correctFutureMembership(employeeId, membershipId, ifMatch,
+                input.effectiveFrom(), input.effectiveTo(), input.reason(), authentication);
+        return ResponseEntity.ok().eTag(OrganizationService.etag(membership.getRowVersion()))
+                .body(TeamMembershipView.from(membership));
+    }
+
+    @PostMapping("/employees/{employeeId}/team-memberships/{membershipId}/end")
+    @PreAuthorize("@organizationAuthorization.hasOrganizationPermission(authentication, 'ORG.MEMBERSHIP.MANAGE', true)")
+    public ResponseEntity<TeamMembershipView> endMembership(@PathVariable Long employeeId,
+            @PathVariable Long membershipId, @RequestHeader("If-Match") String ifMatch,
+            @Valid @RequestBody TeamMembershipEndInput input, Authentication authentication) {
+        TeamMembership membership = service.endMembership(employeeId, membershipId, ifMatch,
+                input.effectiveTo(), input.reason(), authentication);
+        return ResponseEntity.ok().eTag(OrganizationService.etag(membership.getRowVersion()))
+                .body(TeamMembershipView.from(membership));
     }
 
     @GetMapping("/teams/{teamId}/team-lead-assignments")
@@ -177,6 +248,7 @@ public class OrganizationV2Controller {
             @NotBlank @Size(max=100) String firstName, @NotBlank @Size(max=100) String lastName,
             @NotBlank @Email @Size(max=254) String workEmail, @NotNull LocalDate employmentStartDate,
             LocalDate employmentEndDate, LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo) { }
+    public record EmployeeLifecycleInput(@NotNull Boolean active) { }
     public record EmployeeView(Long id, String employeeCode, String firstName, String lastName, String displayName,
             String workEmail, LocalDate employmentStartDate, LocalDate employmentEndDate,
             LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo, boolean active, long rowVersion) {
@@ -186,16 +258,29 @@ public class OrganizationV2Controller {
                 e.getStatus() == Employee.Status.ACTIVE, e.getRowVersion()); }
     }
     public record EmployeePage(List<EmployeeView> items, PageMeta page) { }
+    public record RoleList(List<OrganizationService.RoleView> items, PageMeta page) { }
+    public record RoleAssignmentInput(@NotNull Long roleId, @NotNull LocalDate effectiveFrom,
+                                      LocalDate effectiveTo) { }
+    public record RoleAssignmentList(List<OrganizationService.RoleAssignmentView> items,
+                                     PageMeta page) { }
     public record TeamInput(@NotBlank @Size(max=40) String code, @NotBlank @Size(max=120) String name) { }
-    public record TeamView(Long id, String code, String name, boolean active) {
-        static TeamView from(Team t) { return new TeamView(t.getId(), t.getCode(), t.getName(), t.getStatus() == Team.Status.ACTIVE); }
+    public record TeamUpdateInput(@NotBlank @Size(max=40) String code,
+            @NotBlank @Size(max=120) String name, @NotNull Boolean active, LocalDate effectiveTo) { }
+    public record TeamView(Long id, String code, String name, boolean active, LocalDate effectiveFrom,
+            LocalDate effectiveTo, long rowVersion) {
+        static TeamView from(Team t) { return new TeamView(t.getId(), t.getCode(), t.getName(),
+                t.getStatus() == Team.Status.ACTIVE, t.getValidFrom(), t.getValidTo(), t.getRowVersion()); }
     }
     public record TeamPage(List<TeamView> items, PageMeta page) { }
     public record TeamMembershipInput(@NotNull Long teamId, @NotNull LocalDate effectiveFrom, LocalDate effectiveTo) { }
+    public record TeamMembershipCorrectionInput(@NotNull LocalDate effectiveFrom, LocalDate effectiveTo,
+            @NotBlank @Size(max=500) String reason) { }
+    public record TeamMembershipEndInput(@NotNull LocalDate effectiveTo,
+            @NotBlank @Size(max=500) String reason) { }
     public record TeamMembershipView(Long id, Long employeeId, Long teamId, LocalDate effectiveFrom,
-            LocalDate effectiveTo, String status) {
+            LocalDate effectiveTo, String status, long rowVersion) {
         static TeamMembershipView from(TeamMembership m) { return new TeamMembershipView(m.getId(), m.getEmployeeId(),
-                m.getTeamId(), m.getValidFrom(), m.getValidTo(), m.getStatus().name()); }
+                m.getTeamId(), m.getValidFrom(), m.getValidTo(), m.getStatus().name(), m.getRowVersion()); }
     }
     public record MembershipList(List<TeamMembershipView> items, PageMeta page) { }
     public record TeamLeadAssignmentInput(@NotNull Long employeeId, @NotNull LocalDate effectiveFrom) { }

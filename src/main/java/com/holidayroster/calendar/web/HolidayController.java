@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
 
 @Validated
 @RestController
-@RequestMapping("/api/v2/holidays")
+@RequestMapping({"/api/v1/holidays", "/api/v2/holidays"})
 public class HolidayController {
     private final CalendarService service;
     public HolidayController(CalendarService service) { this.service = service; }

@@ -17,7 +17,10 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.holidayroster.organization.application.OrganizationService;
+import com.holidayroster.account.application.AccountPasswordService;
+import com.holidayroster.account.security.LoginThrottleService;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -88,9 +91,37 @@ public class ApiExceptionHandler {
         return response(HttpStatus.NOT_FOUND, "NOT_FOUND", exception.getMessage(), null, request);
     }
 
+    @ExceptionHandler(AccountPasswordService.InvalidCurrentPasswordException.class)
+    ResponseEntity<ApiError> handleInvalidCurrentPassword(
+            AccountPasswordService.InvalidCurrentPasswordException exception, HttpServletRequest request) {
+        return response(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Current password is incorrect.", null, request);
+    }
+
+    @ExceptionHandler(AccountPasswordService.PasswordPolicyException.class)
+    ResponseEntity<ApiError> handlePasswordPolicy(
+            AccountPasswordService.PasswordPolicyException exception, HttpServletRequest request) {
+        return response(HttpStatus.UNPROCESSABLE_CONTENT, "VALIDATION_ERROR",
+                "Password must contain at least 12 characters and no more than 72 UTF-8 bytes.", null, request);
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ApiError> handleAccessDenied(AccessDeniedException exception, HttpServletRequest request) {
         return response(HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied.", null, request);
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    ResponseEntity<ApiError> handleAuthenticationFailure(
+            AuthenticationException exception, HttpServletRequest request) {
+        return response(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
+                "Invalid username or password.", null, request);
+    }
+
+    @ExceptionHandler(LoginThrottleService.PasswordResetRateLimitedException.class)
+    ResponseEntity<ApiError> handlePasswordResetRateLimit(
+            LoginThrottleService.PasswordResetRateLimitedException exception,
+            HttpServletRequest request) {
+        return response(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED",
+                "Too many password reset requests. Try again later.", null, request);
     }
 
     private static ApiError.FieldError toFieldError(FieldError error) {

@@ -32,15 +32,29 @@ public class CalendarService {
     public Holiday create(String name, LocalDate date, int primary, int standby, LocalDateTime start, LocalDateTime end, Authentication caller) {
         requireManage(caller); verifyCapacity(date, primary, standby);
         if (holidays.existsByHolidayDateAndIdNot(date, -1L)) throw conflict("Holiday date already exists.");
-        return holidays.save(new Holiday(name, date, primary, standby, start, end, Instant.now(clock)));
+        try {
+            return holidays.save(new Holiday(name, date, primary, standby, start, end, Instant.now(clock)));
+        } catch (IllegalArgumentException exception) {
+            throw new OrganizationService.OrganizationValidationException(exception.getMessage());
+        }
     }
     @Transactional
     public Holiday update(long id, String ifMatch, String name, LocalDate date, int primary, int standby, LocalDateTime start, LocalDateTime end, Authentication caller) {
         requireManage(caller); verifyCapacity(date, primary, standby);
         Holiday holiday = holidays.findByIdForUpdate(id).orElseThrow(() -> notFound("Holiday not found."));
         version(ifMatch, holiday.getRowVersion());
+        boolean staffingChanged = !holiday.getHolidayDate().equals(date)
+                || holiday.getPrimaryCount() != primary
+                || holiday.getStandbyCount() != standby;
+        if (staffingChanged && holidays.hasCurrentPublishedRosterReference(id)) {
+            throw conflict("Published roster holiday date or staffing cannot be changed directly; create and publish a roster revision.");
+        }
         if (holidays.existsByHolidayDateAndIdNot(date, id)) throw conflict("Holiday date already exists.");
-        holiday.update(name, date, primary, standby, start, end, Instant.now(clock));
+        try {
+            holiday.update(name, date, primary, standby, start, end, Instant.now(clock));
+        } catch (IllegalArgumentException exception) {
+            throw new OrganizationService.OrganizationValidationException(exception.getMessage());
+        }
         return holiday;
     }
     private void verifyCapacity(LocalDate date, int primary, int standby) { if (date == null || primary + standby > employees.countActiveRotationEligibleOn(date)) throw new OrganizationService.OrganizationValidationException("Requested staffing exceeds the active rotation-eligible employee pool."); }

@@ -37,6 +37,8 @@ public class Employee {
     @NotBlank @Size(max = 100)
     @Column(name = "last_name", nullable = false, length = 100)
     private String lastName;
+    @Column(name = "legacy_display_name", length = 160)
+    private String legacyDisplayName;
     @NotBlank @Email @Size(max = 254)
     @Column(name = "work_email", nullable = false, length = 254)
     private String workEmail;
@@ -93,7 +95,23 @@ public class Employee {
         return normalized;
     }
 
-    public String getDisplayName() { return firstName + " " + lastName; }
+    public String getDisplayName() {
+        return legacyDisplayName == null ? firstName + " " + lastName : legacyDisplayName;
+    }
+    public String getLegacyDisplayName() { return legacyDisplayName; }
+    public void preserveLegacyDisplayName(String displayName) {
+        if (displayName == null || displayName.isBlank() || displayName.trim().length() > 160) {
+            throw new IllegalArgumentException("displayName is required and must be at most 160 characters.");
+        }
+        legacyDisplayName = displayName.trim();
+    }
+    public void touch(Instant now) {
+        updatedAtUtc = Objects.requireNonNull(now, "now");
+    }
+    public void setActive(boolean active, Instant now) {
+        status = active ? Status.ACTIVE : Status.INACTIVE;
+        touch(now);
+    }
     public boolean isRotationEligibleOn(LocalDate date) {
         Objects.requireNonNull(date, "date");
         return rotationEligibleFrom != null && !date.isBefore(rotationEligibleFrom)
@@ -113,6 +131,7 @@ public class Employee {
         this.employeeCode = validated.employeeCode;
         this.firstName = validated.firstName;
         this.lastName = validated.lastName;
+        this.legacyDisplayName = null;
         this.workEmail = validated.workEmail;
         this.employmentEndDate = validated.employmentEndDate;
         this.rotationEligibleFrom = validated.rotationEligibleFrom;

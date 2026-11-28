@@ -13,6 +13,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -80,12 +81,57 @@ public class UserAccount {
     public String getPasswordHash() { return passwordHash; }
     public Status getStatus() { return status; }
     public Instant getLastLoginAtUtc() { return lastLoginAtUtc; }
+    public Instant getPasswordChangedAtUtc() { return passwordChangedAtUtc; }
     public boolean isActive() { return status == Status.ACTIVE; }
+    public boolean isLoginLocked(Instant now) {
+        return lockedUntilUtc != null && lockedUntilUtc.isAfter(now);
+    }
+    public void changePassword(String encodedPassword, Instant now) {
+        this.passwordHash = required(encodedPassword, "passwordHash", 255);
+        this.passwordChangedAtUtc = Objects.requireNonNull(now, "now");
+        this.updatedAtUtc = now;
+    }
+    public void recoverPassword(String encodedPassword, Instant now) {
+        changePassword(encodedPassword, now);
+        failedLoginCount = 0;
+        lockedUntilUtc = null;
+    }
+    public void updateEmail(String email, Instant now) {
+        this.email = required(email, "email", 254).toLowerCase(Locale.ROOT);
+        this.updatedAtUtc = Objects.requireNonNull(now, "now");
+    }
+    public void activate(String encodedPassword, Instant now) {
+        this.passwordHash = required(encodedPassword, "passwordHash", 255);
+        this.status = Status.ACTIVE;
+        this.passwordChangedAtUtc = Objects.requireNonNull(now, "now");
+        this.failedLoginCount = 0;
+        this.lockedUntilUtc = null;
+        this.updatedAtUtc = now;
+    }
+    public void setStatus(Status status, Instant now) {
+        this.status = Objects.requireNonNull(status, "status");
+        if (status != Status.ACTIVE) this.lockedUntilUtc = null;
+        this.updatedAtUtc = Objects.requireNonNull(now, "now");
+    }
     public void recordSuccessfulLogin(Instant now) {
         if (!isActive()) throw new IllegalStateException("Account is not active.");
         this.lastLoginAtUtc = Objects.requireNonNull(now, "now");
         this.failedLoginCount = 0;
         this.lockedUntilUtc = null;
         this.updatedAtUtc = now;
+    }
+    public void recordFailedLogin(Instant now) {
+        recordFailedLogin(now, 10, Duration.ofMinutes(15));
+    }
+    public void recordFailedLogin(Instant now, int failureThreshold, Duration lockDuration) {
+        Objects.requireNonNull(now, "now");
+        if (!isActive() || isLoginLocked(now)) return;
+        if (lockedUntilUtc != null) {
+            lockedUntilUtc = null;
+            failedLoginCount = 0;
+        }
+        failedLoginCount++;
+        if (failedLoginCount >= failureThreshold) lockedUntilUtc = now.plus(lockDuration);
+        updatedAtUtc = now;
     }
 }

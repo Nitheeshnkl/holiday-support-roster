@@ -1,9 +1,12 @@
 package com.holidayroster.audit.infrastructure;
 
 import com.holidayroster.audit.domain.AuditEvent;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -45,4 +48,18 @@ public interface AuditEventRepository extends Repository<AuditEvent, Long> {
     Optional<AuditEvent> findByCorrelationId(String correlationId);
 
     List<AuditEvent> findByTargetTypeAndTargetIdOrderByOccurredAtUtcAsc(String targetType, Long targetId);
+
+    @Query(value = """
+            select * from audit_event
+            where (:fromDate is null or date(occurred_at_utc) >= :fromDate)
+              and (:toDate is null or date(occurred_at_utc) <= :toDate)
+            order by occurred_at_utc desc, id desc
+            """,
+            countQuery = """
+                    select count(*) from audit_event
+                    where (:fromDate is null or date(occurred_at_utc) >= :fromDate)
+                      and (:toDate is null or date(occurred_at_utc) <= :toDate)
+                    """, nativeQuery = true)
+    Page<AuditEvent> findByDateRange(@Param("fromDate") LocalDate fromDate,
+                                    @Param("toDate") LocalDate toDate, Pageable pageable);
 }

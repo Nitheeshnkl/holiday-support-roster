@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.holidayroster.shared.config.PasswordConfiguration;
 import com.holidayroster.shared.config.SecurityConfiguration;
 import com.holidayroster.organization.application.OrganizationService;
+import com.holidayroster.organization.application.OrganizationBusinessDatePolicy;
 import com.holidayroster.organization.domain.Employee;
 import com.holidayroster.organization.web.OrganizationV2Controller;
 import com.holidayroster.audit.infrastructure.AuditEventRepository;
@@ -50,6 +51,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.boot.test.context.SpringBootTest;
 import java.util.Arrays;
+import java.time.Clock;
+import java.time.ZoneOffset;
 
 @SpringBootTest(
         classes = SecurityConfigurationTest.TestApplication.class,
@@ -231,7 +234,6 @@ class SecurityConfigurationTest {
     void appendOnlyRepositoriesDoNotExposeUpdateOrDeleteOperations() {
         for (Class<?> repository : new Class<?>[] {
                 AuditEventRepository.class,
-                NotificationOutboxRepository.class,
                 NotificationDeliveryRepository.class
         }) {
             org.junit.jupiter.api.Assertions.assertFalse(Arrays.stream(repository.getMethods())
@@ -239,6 +241,16 @@ class SecurityConfigurationTest {
                     .anyMatch(name -> name.equals("save") || name.startsWith("delete") || name.startsWith("update")),
                     repository.getSimpleName() + " must not expose update/delete methods");
         }
+        var outboxMethods = Arrays.stream(NotificationOutboxRepository.class.getMethods())
+                .map(java.lang.reflect.Method::getName).toList();
+        org.junit.jupiter.api.Assertions.assertFalse(outboxMethods.stream()
+                .anyMatch(name -> name.equals("save") || name.startsWith("delete")));
+        org.junit.jupiter.api.Assertions.assertTrue(outboxMethods.stream()
+                .filter(name -> name.startsWith("update") || name.startsWith("markRead")
+                        || name.startsWith("claimFor"))
+                .allMatch(name -> Arrays.asList("updateDelivery", "markRead", "claimForDelivery")
+                        .contains(name)),
+                "Only notification read and delivery state transitions are allowed.");
     }
 
     @Test
@@ -261,6 +273,10 @@ class SecurityConfigurationTest {
             OrganizationV2Controller.class, TestController.class})
     static class TestApplication {
         @Bean OrganizationService testOrganizationService() { return Mockito.mock(OrganizationService.class); }
+        @Bean Clock testClock() { return Clock.systemUTC(); }
+        @Bean OrganizationBusinessDatePolicy testBusinessDatePolicy(Clock clock) {
+            return OrganizationBusinessDatePolicy.fixedForTest(clock, ZoneOffset.UTC);
+        }
     }
 
     @RestController
@@ -294,6 +310,21 @@ class SecurityConfigurationTest {
         @GetMapping("/api/v1/test/failure")
         String failure() {
             throw new IllegalStateException("internal secret detail");
+        }
+
+        @GetMapping("/api/v1/test/login-failure")
+        void loginFailure() {
+            throw new com.holidayroster.account.security.LoginThrottleService.LoginFailedException();
+        }
+
+        @GetMapping("/api/v1/test/login-throttled")
+        void loginThrottled() {
+            throw new com.holidayroster.account.security.LoginThrottleService.LoginThrottledException();
+        }
+
+        @GetMapping("/api/v1/test/password-reset-throttled")
+        void passwordResetThrottled() {
+            throw new com.holidayroster.account.security.LoginThrottleService.PasswordResetRateLimitedException();
         }
 
         record ValidationInput(@NotBlank String value) {

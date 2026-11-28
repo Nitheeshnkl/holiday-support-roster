@@ -34,6 +34,32 @@ class ApiExceptionHandlerTest {
     JsonMapper objectMapper;
 
     @Test
+    void rejectedLoginAndThrottledLoginUseTheSameNonEnumeratingError() throws Exception {
+        var invalidCredentials = mockMvc.perform(get("/api/v1/test/login-failure").with(user("reviewer")))
+                .andExpect(status().isUnauthorized()).andReturn().getResponse().getContentAsString();
+        var throttled = mockMvc.perform(get("/api/v1/test/login-throttled").with(user("reviewer")))
+                .andExpect(status().isUnauthorized()).andReturn().getResponse().getContentAsString();
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                objectMapper.readTree(invalidCredentials).get("code").asString(),
+                objectMapper.readTree(throttled).get("code").asString());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                objectMapper.readTree(invalidCredentials).get("message").asString(),
+                objectMapper.readTree(throttled).get("message").asString());
+        org.junit.jupiter.api.Assertions.assertEquals("Invalid username or password.",
+                objectMapper.readTree(invalidCredentials).get("message").asString());
+    }
+
+    @Test
+    void passwordResetIpLimitUsesTheDocumentedRateLimitResponse() throws Exception {
+        mockMvc.perform(get("/api/v1/test/password-reset-throttled").with(user("reviewer")))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.message").value(
+                        "Too many password reset requests. Try again later."));
+    }
+
+    @Test
     void validationErrorsMatchContractAndCarryCorrelationId() throws Exception {
         mockMvc.perform(post("/api/v1/test/validation")
                         .with(user("reviewer"))

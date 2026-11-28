@@ -17,6 +17,7 @@ public interface TeamRepository extends Repository<Team, Long> {
     Optional<Team> findById(Long id);
     boolean existsById(Long id);
     boolean existsByCodeIgnoreCase(String code);
+    boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from Team t where t.id = :id")
     Optional<Team> findByIdForUpdate(@Param("id") Long id);
