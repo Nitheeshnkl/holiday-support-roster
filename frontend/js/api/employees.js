@@ -150,3 +150,51 @@ export function correctTeamLeadAssignmentHistory(teamId, assignmentId, input, if
     method: 'PATCH', body: input, ifMatch: requireIfMatch(ifMatch),
   });
 }
+
+export function setEmployeeLifecycle(employeeId, input, ifMatch) {
+  return apiRequest(`/employees/${encodeURIComponent(employeeId)}/lifecycle`, {
+    method: 'PATCH',
+    body: input,
+    ifMatch: requireIfMatch(ifMatch),
+  });
+}
+
+export function updateTeam(teamId, input, ifMatch) {
+  return apiRequest(`/teams/${encodeURIComponent(teamId)}`, {
+    method: 'PATCH',
+    body: input,
+    ifMatch: requireIfMatch(ifMatch),
+  });
+}
+
+export function correctFutureTeamMembership(employeeId, membershipId, input, ifMatch) {
+  return apiRequest(`/employees/${encodeURIComponent(employeeId)}/team-memberships/${encodeURIComponent(membershipId)}`, {
+    method: 'PATCH',
+    body: input,
+    ifMatch: requireIfMatch(ifMatch),
+  });
+}
+
+export function endTeamMembership(employeeId, membershipId, input, ifMatch) {
+  return apiRequest(`/employees/${encodeURIComponent(employeeId)}/team-memberships/${encodeURIComponent(membershipId)}/end`, {
+    method: 'POST',
+    body: input,
+    ifMatch: requireIfMatch(ifMatch),
+  });
+}
+
+export function getOrganizationSettings({ signal } = {}) {
+  return apiRequest('/organization/settings', {
+    method: 'GET',
+    signal,
+  });
+}
+
+export function putOrganizationSettings(input, ifMatch) {
+  return apiRequest('/organization/settings', {
+    method: 'PUT',
+    body: input,
+    ifMatch: ifMatch ? requireIfMatch(ifMatch) : undefined,
+  });
+}
+

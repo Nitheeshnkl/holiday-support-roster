@@ -2,7 +2,8 @@ import { el, clear } from '../../utils/dom.js';
 import { formatIsoDate, formatDateTimeUtc } from '../../utils/date.js';
 import { createAlert, createSkeleton } from '../../components/alert.js';
 import { createStatusBadge } from '../../components/status-badge.js';
-import { hasAnyPermission, hasPermission, hasScope } from '../../state/session-store.js';
+import { hasAnyPermission, hasPermission, hasScope, getSnapshot } from '../../state/session-store.js';
+import { createOnboardingBanner, openOnboardingModal } from '../onboarding/onboarding-panel.js';
 import * as rosterApi from '../../api/roster.js';
 import * as replacementsApi from '../../api/replacements.js';
 import * as notificationsApi from '../../api/notifications.js';
@@ -54,8 +55,17 @@ export async function renderDashboardPage({ container, session, navigate, signal
   );
 
   const grid = el('div', { className: 'grid-12 dashboard-grid' });
+  const onboarding = getSnapshot().onboarding ?? session.onboarding;
+  const onboardingBanner = createOnboardingBanner({
+    onboarding,
+    onOpenGuide: (walkthrough) =>
+      openOnboardingModal({
+        onboarding: getSnapshot().onboarding ?? session.onboarding,
+        initialWalkthrough: walkthrough,
+      }),
+  });
   const loadingBox = createSkeleton({ rows: 4, label: 'Loading permitted dashboard panels…' });
-  container.append(header, loadingBox, grid);
+  container.append(header, onboardingBanner, loadingBox, grid);
 
   const tasks = [];
 

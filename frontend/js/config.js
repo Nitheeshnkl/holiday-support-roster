@@ -34,14 +34,29 @@ export function loadConfig(doc = globalThis.document, win = globalThis.window) {
   const runtimeConfig = (win && win.__ROSTER_CONFIG__) || {};
   const metaEl = doc?.querySelector?.('meta[name="roster-api-base-url"]');
   const mockMetaEl = doc?.querySelector?.('meta[name="roster-mock-mode"]');
+  const apiModeMetaEl = doc?.querySelector?.('meta[name="roster-api-mode"]');
   const searchParams = win?.location?.search ? new URLSearchParams(win.location.search) : null;
   const queryMockParam = String(searchParams?.get('mockMode') ?? searchParams?.get('mock') ?? '').trim().toLowerCase();
+  const rawApiMode = String(
+    searchParams?.get('apiMode') ??
+    runtimeConfig.apiMode ??
+    apiModeMetaEl?.getAttribute('content') ??
+    ''
+  ).trim().toLowerCase();
+
+  if (rawApiMode && rawApiMode !== 'mock' && rawApiMode !== 'real') {
+    throw new ConfigurationError('Invalid API mode configuration. Expected "mock" or "real".');
+  }
+
   const requestedMockMode =
-    runtimeConfig.mockMode === true ||
-    String(mockMetaEl?.getAttribute('content') ?? '').trim().toLowerCase() === 'true' ||
-    queryMockParam === 'true' ||
-    queryMockParam === '1';
-  const previewMockMode = hasPreviewMockGrant(win);
+    rawApiMode === 'real'
+      ? false
+      : rawApiMode === 'mock' ||
+        runtimeConfig.mockMode === true ||
+        String(mockMetaEl?.getAttribute('content') ?? '').trim().toLowerCase() === 'true' ||
+        queryMockParam === 'true' ||
+        queryMockParam === '1';
+  const previewMockMode = rawApiMode === 'real' ? false : hasPreviewMockGrant(win);
   const mockMode = requestedMockMode || previewMockMode;
 
   if (requestedMockMode && !isLocalMockHost(win)) {
@@ -50,7 +65,11 @@ export function loadConfig(doc = globalThis.document, win = globalThis.window) {
     );
   }
 
-  const rawBaseUrl = runtimeConfig.apiBaseUrl ?? metaEl?.getAttribute('content') ?? '';
+  const unconfiguredParam = String(searchParams?.get('unconfigured') ?? '').trim().toLowerCase();
+  const isExplicitlyUnconfigured = unconfiguredParam === '1' || unconfiguredParam === 'true';
+  const rawBaseUrl = isExplicitlyUnconfigured
+    ? ''
+    : (runtimeConfig.apiBaseUrl ?? metaEl?.getAttribute('content') ?? '');
   const trimmed = String(rawBaseUrl).trim();
 
   if (!trimmed && !mockMode) {
@@ -92,6 +111,7 @@ export function loadConfig(doc = globalThis.document, win = globalThis.window) {
     csrfHeaderName: 'X-CSRF-TOKEN',
     basePath,
     mockMode,
+    apiMode: mockMode ? 'mock' : 'real',
   });
 }
 

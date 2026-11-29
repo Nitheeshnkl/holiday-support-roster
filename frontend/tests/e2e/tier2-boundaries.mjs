@@ -452,7 +452,7 @@ export async function runTier2Boundaries(runner, { browser, baseUrl }) {
     const context = await browser.newContext();
     const page = await context.newPage();
     try {
-      await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${baseUrl}/?unconfigured=1`, { waitUntil: 'domcontentloaded' });
       await page.locator('#config-error-heading').waitFor({ state: 'visible', timeout: 5000 });
       assert.match(await page.locator('#config-error-heading').innerText(), /Configuration required/i);
     } finally {

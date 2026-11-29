@@ -1,0 +1,733 @@
+package com.holidayroster.organization.application;
+
+import com.holidayroster.account.application.SessionRevoker;
+import com.holidayroster.audit.infrastructure.AuditEventRepository;
+import com.holidayroster.organization.domain.Employee;
+import com.holidayroster.organization.domain.MembershipPolicy;
+import com.holidayroster.organization.domain.Team;
+import com.holidayroster.organization.domain.TeamLeadAssignment;
+import com.holidayroster.organization.domain.TeamLeadAssignmentPolicy;
+import com.holidayroster.organization.domain.TeamMembership;
+import com.holidayroster.organization.domain.UserAccount;
+import com.holidayroster.organization.infrastructure.EmployeeRepository;
+import com.holidayroster.organization.infrastructure.TeamLeadAssignmentRepository;
+import com.holidayroster.organization.infrastructure.TeamMembershipRepository;
+import com.holidayroster.organization.infrastructure.TeamRepository;
+import com.holidayroster.organization.infrastructure.UserAccountRepository;
+import com.holidayroster.shared.security.OrganizationAuthorization;
+import jakarta.persistence.EntityManager;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Organization use cases. Scope is checked here as well as permission at the HTTP boundary. */
+@Service
+public class OrganizationService {
+    private final TeamRepository teams;
+    private final TeamMembershipRepository memberships;
+    private final EmployeeRepository employees;
+    private final TeamLeadAssignmentRepository teamLeads;
+    private final UserAccountRepository accounts;
+    private final AuditEventRepository audit;
+    private final OrganizationAuthorization authorization;
+    private final EntityManager entityManager;
+    private final Clock clock;
+    private final SessionRevoker sessionRevoker;
+    private final BCryptPasswordEncoder passwordEncoder;
+    private final OrganizationBusinessDatePolicy businessDates;
+    private final SecureRandom secureRandom = new SecureRandom();
+
+    public OrganizationService(TeamRepository teams, TeamMembershipRepository memberships,
+            EmployeeRepository employees, TeamLeadAssignmentRepository teamLeads,
+            UserAccountRepository accounts, AuditEventRepository audit,
+            OrganizationAuthorization authorization, EntityManager entityManager, Clock clock) {
+        this(teams, memberships, employees, teamLeads, accounts, audit, authorization,
+                entityManager, clock, null, null,
+                OrganizationBusinessDatePolicy.fixedForTest(clock, ZoneOffset.UTC));
+    }
+
+    @Autowired
+    public OrganizationService(TeamRepository teams, TeamMembershipRepository memberships,
+            EmployeeRepository employees, TeamLeadAssignmentRepository teamLeads,
+            UserAccountRepository accounts, AuditEventRepository audit,
+            OrganizationAuthorization authorization, EntityManager entityManager, Clock clock,
+            SessionRevoker sessionRevoker, BCryptPasswordEncoder passwordEncoder,
+            OrganizationBusinessDatePolicy businessDates) {
+        this.teams = teams;
+        this.memberships = memberships;
+        this.employees = employees;
+        this.teamLeads = teamLeads;
+        this.accounts = accounts;
+        this.audit = audit;
+        this.authorization = authorization;
+        this.entityManager = entityManager;
+        this.clock = clock;
+        this.sessionRevoker = sessionRevoker;
+        this.passwordEncoder = passwordEncoder;
+        this.businessDates = businessDates;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Employee> listEmployees(int page, int size, Boolean active, Authentication caller) {
+        PageRequest pageable = PageRequest.of(page, size);
+        if (authorization.isOrganizationScoped(caller)) {
+            return active == null ? employees.findAll(pageable)
+                    : employees.findByStatus(active ? Employee.Status.ACTIVE : Employee.Status.INACTIVE, pageable);
+        }
+        Long ownId = authorization.ownEmployeeId(caller);
+        Set<Long> scopedTeams = authorization.teamScopes(caller);
+        if (ownId == null && scopedTeams.isEmpty()) throw new AccessDeniedException("No employee scope is granted.");
+        List<Long> visibleIds = new ArrayList<>();
+        if (ownId != null) visibleIds.add(ownId);
+        if (!scopedTeams.isEmpty()) {
+            LocalDate today = businessDates.today();
+            memberships.findByTeamIdIn(scopedTeams).stream()
+                    .filter(m -> contains(m.getValidFrom(), m.getValidTo(), today))
+                    .map(TeamMembership::getEmployeeId).forEach(visibleIds::add);
+        }
+        List<Long> ids = visibleIds.stream().distinct().toList();
+        List<Employee> matching = employees.findByIdIn(ids).stream()
+                .filter(e -> active == null || (e.getStatus() == Employee.Status.ACTIVE) == active)
+                .toList();
+        return slice(matching, page, size);
+    }
+
+    @Transactional
+    public Employee createEmployee(String code, String firstName, String lastName, String email,
+            LocalDate employmentStart, LocalDate employmentEnd, LocalDate eligibleFrom,
+            LocalDate eligibleTo, Authentication caller) {
+        requireOrg(caller, "ORG.USER.MANAGE", true);
+        if (employees.existsByEmployeeCodeIgnoreCase(code.trim())) throw conflict("Employee code already exists.");
+        if (employees.existsByWorkEmailIgnoreCase(email.trim())) throw conflict("Work email already exists.");
+        Employee candidate;
+        try {
+            candidate = new Employee(code, firstName, lastName, email, employmentStart,
+                    employmentEnd, eligibleFrom, eligibleTo, now());
+        } catch (IllegalArgumentException exception) {
+            throw validation(exception.getMessage());
+        }
+        Employee saved = employees.save(candidate);
+        if (passwordEncoder != null) {
+            byte[] secret = new byte[32];
+            secureRandom.nextBytes(secret);
+            accounts.save(new UserAccount(saved.getId(), saved.getEmployeeCode(),
+                    saved.getWorkEmail(), passwordEncoder.encode(Base64.getUrlEncoder()
+                            .withoutPadding().encodeToString(secret)), now()));
+            int roleInserted = entityManager.createNativeQuery("""
+                    insert into user_role_assignment
+                        (user_account_id, role_id, valid_from, valid_to,
+                         assigned_by_user_account_id, reason, created_at_utc)
+                    select :accountId, r.id, :validFrom, :validTo, :actorId,
+                           'Default employee role', :createdAt
+                    from app_role r where r.role_code = 'MEMBER'
+                    """).setParameter("accountId", accounts.findByEmployeeId(saved.getId())
+                            .orElseThrow(() -> new IllegalStateException(
+                                    "The employee account was not persisted.")).getId())
+                    .setParameter("validFrom", employmentStart)
+                    .setParameter("validTo", employmentEnd)
+                    .setParameter("actorId", actorId(caller))
+                    .setParameter("createdAt", LocalDateTime.ofInstant(now(), ZoneOffset.UTC))
+                    .executeUpdate();
+            if (roleInserted != 1) {
+                throw new IllegalStateException(
+                        "The default MEMBER role is missing from the role catalogue.");
+            }
+        }
+        audit("EMPLOYEE_CREATED", "EMPLOYEE", saved.getId(), null,
+                "employeeCode=" + saved.getEmployeeCode(), caller);
+        return saved;
+    }
+
+    @Transactional
+    public Employee createLegacyEmployee(String code, String displayName, String email,
+            LocalDate employmentStart, LocalDate employmentEnd, boolean rotationEligible,
+            Authentication caller) {
+        String[] parts = legacyNameParts(displayName);
+        LocalDate eligibleFrom = rotationEligible ? employmentStart : null;
+        LocalDate eligibleTo = rotationEligible ? employmentEnd : null;
+        Employee employee = createEmployee(code, parts[0], parts[1], email, employmentStart,
+                employmentEnd, eligibleFrom, eligibleTo, caller);
+        employee.preserveLegacyDisplayName(displayName);
+        return employees.save(employee);
+    }
+
+    @Transactional
+    public Employee updateLegacyEmployee(Long employeeId, String ifMatch, String code,
+            String displayName, String email, LocalDate employmentStart, LocalDate employmentEnd,
+            boolean rotationEligible, Authentication caller) {
+        String[] parts = legacyNameParts(displayName);
+        Employee employee = updateEmployee(employeeId, ifMatch, code, parts[0], parts[1], email,
+                employmentStart, employmentEnd, rotationEligible ? employmentStart : null,
+                rotationEligible ? employmentEnd : null, caller);
+        employee.preserveLegacyDisplayName(displayName);
+        return employees.save(employee);
+    }
+
+    private static String[] legacyNameParts(String displayName) {
+        if (displayName == null || displayName.isBlank() || displayName.trim().length() > 160) {
+            throw validation("displayName is required and must be at most 160 characters.");
+        }
+        String normalized = displayName.trim().replaceAll("\\s+", " ");
+        int separator = normalized.indexOf(' ');
+        if (separator < 0) return new String[]{normalized, normalized};
+        return new String[]{normalized.substring(0, separator),
+                normalized.substring(separator + 1)};
+    }
+
+    @Transactional(readOnly = true)
+    public Employee getEmployee(Long employeeId, Authentication caller) {
+        requireEmployeeScope(employeeId, caller, false);
+        return employees.findById(employeeId).orElseThrow(() -> notFound("Employee not found."));
+    }
+
+    @Transactional
+    public Employee updateEmployee(Long employeeId, String ifMatch, String code, String firstName,
+            String lastName, String email, LocalDate employmentStart, LocalDate employmentEnd,
+            LocalDate eligibleFrom, LocalDate eligibleTo, Authentication caller) {
+        requireOrg(caller, "ORG.USER.MANAGE", true);
+        Employee employee = employees.findByIdForUpdate(employeeId)
+                .orElseThrow(() -> notFound("Employee not found."));
+        requireVersion(ifMatch, employee.getRowVersion());
+        if (!employee.getEmployeeCode().equalsIgnoreCase(code.trim())
+                && employees.existsByEmployeeCodeIgnoreCase(code.trim())) throw conflict("Employee code already exists.");
+        if (!employee.getWorkEmail().equalsIgnoreCase(email.trim())
+                && employees.existsByWorkEmailIgnoreCase(email.trim())) throw conflict("Work email already exists.");
+        String before = employeeReference(employee);
+        try {
+            employee.updateProfile(code, firstName, lastName, email, employmentStart, employmentEnd,
+                    eligibleFrom, eligibleTo, now());
+        } catch (IllegalArgumentException exception) {
+            throw validation(exception.getMessage());
+        }
+        UserAccount account = accounts.findByEmployeeId(employeeId).orElse(null);
+        if (account != null && !account.getEmail().equalsIgnoreCase(email.trim())) {
+            Number duplicateEmail = (Number) entityManager.createNativeQuery("""
+                    select count(*) from user_account
+                    where lower(email) = lower(:email) and id <> :accountId
+                    """).setParameter("email", email.trim())
+                    .setParameter("accountId", account.getId()).getSingleResult();
+            if (duplicateEmail.intValue() > 0) throw conflict("Work email is already used by another account.");
+            account.updateEmail(email, now());
+            accounts.save(account);
+            if (sessionRevoker != null) sessionRevoker.revoke(account.getUsername());
+        }
+        entityManager.flush();
+        audit("EMPLOYEE_UPDATED", "EMPLOYEE", employeeId, before, employeeReference(employee), caller);
+        return employee;
+    }
+
+    @Transactional
+    public Employee setEmployeeActive(Long employeeId, String ifMatch, boolean active,
+            Authentication caller) {
+        requireOrg(caller, "ORG.USER.MANAGE", true);
+        Employee employee = employees.findByIdForUpdate(employeeId)
+                .orElseThrow(() -> notFound("Employee not found."));
+        requireVersion(ifMatch, employee.getRowVersion());
+        Employee.Status next = active ? Employee.Status.ACTIVE : Employee.Status.INACTIVE;
+        if (employee.getStatus() == next) return employee;
+        String before = "status=" + employee.getStatus();
+        employee.setActive(active, now());
+        UserAccount account = accounts.findByEmployeeId(employeeId).orElse(null);
+        if (!active && account != null && sessionRevoker != null) {
+            sessionRevoker.revoke(account.getUsername());
+        }
+        entityManager.flush();
+        audit(active ? "EMPLOYEE_ACTIVATED" : "EMPLOYEE_DEACTIVATED",
+                "EMPLOYEE", employeeId, before, "status=" + next, caller);
+        return employee;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<RoleView> listRoles(int page, int size, Authentication caller) {
+        requirePermission(caller, "ORG.USER.READ");
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                select r.id, r.role_code, r.role_name,
+                       group_concat(distinct p.permission_code order by p.permission_code separator ',')
+                from app_role r
+                left join role_permission rp on rp.role_id = r.id
+                left join permission p on p.id = rp.permission_id
+                group by r.id, r.role_code, r.role_name
+                order by r.role_code
+                """).getResultList();
+        List<RoleView> roles = rows.stream().map(row -> new RoleView(
+                ((Number) row[0]).longValue(), (String) row[1], (String) row[2],
+                row[3] == null ? List.<String>of()
+                        : List.of(((String) row[3]).split(","))))
+                .toList();
+        return sliceRoles(roles, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<RoleAssignmentView> listRoleAssignments(Long employeeId, int page, int size,
+            Authentication caller) {
+        requireEmployeeScope(employeeId, caller, false);
+        UserAccount account = accounts.findByEmployeeId(employeeId)
+                .orElseThrow(() -> notFound("Account not found."));
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                select ura.id, ura.role_id, r.role_code, ura.valid_from, ura.valid_to
+                from user_role_assignment ura
+                join app_role r on r.id = ura.role_id
+                where ura.user_account_id = :accountId
+                order by ura.valid_from desc, ura.id desc
+                """).setParameter("accountId", account.getId()).getResultList();
+        List<RoleAssignmentView> assignments = rows.stream().map(row ->
+                new RoleAssignmentView(((Number) row[0]).longValue(),
+                        ((Number) row[1]).longValue(), (String) row[2], employeeId,
+                        ((java.sql.Date) row[3]).toLocalDate(),
+                        row[4] == null ? null : ((java.sql.Date) row[4]).toLocalDate()))
+                .toList();
+        return sliceRoleAssignments(assignments, page, size);
+    }
+
+    @Transactional
+    public RoleAssignmentView createRoleAssignment(Long employeeId, Long roleId,
+            LocalDate effectiveFrom, LocalDate effectiveTo, Authentication caller) {
+        requireOrg(caller, "ORG.ROLE.MANAGE", true);
+        if (effectiveFrom == null) throw validation("effectiveFrom is required.");
+        if (effectiveTo != null && effectiveTo.isBefore(effectiveFrom)) {
+            throw validation("effectiveTo must not precede effectiveFrom.");
+        }
+        Employee employee = employees.findById(employeeId)
+                .orElseThrow(() -> notFound("Employee not found."));
+        if (effectiveFrom.isBefore(employee.getEmploymentStartDate())
+                || (employee.getEmploymentEndDate() != null
+                && (effectiveTo == null || effectiveTo.isAfter(employee.getEmploymentEndDate())))) {
+            throw validation("Role assignment dates must remain within the employee's employment interval.");
+        }
+        UserAccount account = accounts.findByEmployeeId(employeeId)
+                .orElseThrow(() -> notFound("Account not found."));
+        entityManager.createNativeQuery("select id from user_account where id = :accountId for update")
+                .setParameter("accountId", account.getId()).getSingleResult();
+        @SuppressWarnings("unchecked")
+        List<Object[]> roleRows = entityManager.createNativeQuery("""
+                select id, role_code from app_role where id = :roleId
+                """).setParameter("roleId", roleId).getResultList();
+        if (roleRows.isEmpty()) throw notFound("Role not found.");
+        Object[] roleRow = roleRows.getFirst();
+        Number overlapping = (Number) entityManager.createNativeQuery("""
+                select count(*) from user_role_assignment
+                where user_account_id = :accountId and role_id = :roleId
+                and (:effectiveTo is null or valid_from <= :effectiveTo)
+                and (valid_to is null or valid_to >= :effectiveFrom)
+                """).setParameter("accountId", account.getId())
+                .setParameter("roleId", roleId)
+                .setParameter("effectiveTo", effectiveTo)
+                .setParameter("effectiveFrom", effectiveFrom)
+                .getSingleResult();
+        if (overlapping != null && overlapping.intValue() > 0) {
+            throw validation("Role assignment overlaps an existing assignment.");
+        }
+        Long actorId = actorId(caller);
+        entityManager.createNativeQuery("""
+                insert into user_role_assignment
+                    (user_account_id, role_id, valid_from, valid_to,
+                     assigned_by_user_account_id, reason, created_at_utc)
+                values (:accountId, :roleId, :effectiveFrom, :effectiveTo, :actorId,
+                        'Role assigned through employee administration', :now)
+                """).setParameter("accountId", account.getId())
+                .setParameter("roleId", roleId)
+                .setParameter("effectiveFrom", effectiveFrom)
+                .setParameter("effectiveTo", effectiveTo)
+                .setParameter("actorId", actorId)
+                .setParameter("now", LocalDateTime.ofInstant(now(), ZoneOffset.UTC))
+                .executeUpdate();
+        Number id = (Number) entityManager.createNativeQuery("select last_insert_id()").getSingleResult();
+        if (sessionRevoker != null) sessionRevoker.revoke(account.getUsername());
+        audit("ROLE_ASSIGNED", "ROLE_ASSIGNMENT", id.longValue(), null,
+                "employeeId=" + employee.getId() + ";roleId=" + roleId, caller);
+        return new RoleAssignmentView(id.longValue(), roleId, (String) roleRow[1], employeeId,
+                effectiveFrom, effectiveTo);
+    }
+
+    private Page<RoleView> sliceRoles(List<RoleView> values, int page, int size) {
+        int start = Math.min(page * size, values.size());
+        int end = Math.min(start + size, values.size());
+        return new PageImpl<>(values.subList(start, end),
+                PageRequest.of(page, size), values.size());
+    }
+
+    private Page<RoleAssignmentView> sliceRoleAssignments(List<RoleAssignmentView> values,
+            int page, int size) {
+        int start = Math.min(page * size, values.size());
+        int end = Math.min(start + size, values.size());
+        return new PageImpl<>(values.subList(start, end),
+                PageRequest.of(page, size), values.size());
+    }
+
+    public record RoleView(Long id, String code, String name, List<String> permissions) { }
+    public record RoleAssignmentView(Long id, Long roleId, String roleCode, Long employeeId,
+            LocalDate effectiveFrom, LocalDate effectiveTo) { }
+
+    @Transactional(readOnly = true)
+    public Page<Team> listTeams(int page, int size, Authentication caller) {
+        if (authorization.isOrganizationScoped(caller)) return teams.findAll(PageRequest.of(page, size));
+        Set<Long> ids = authorization.teamScopes(caller);
+        if (ids.isEmpty()) throw new AccessDeniedException("No team scope is granted.");
+        return teams.findByIdIn(ids, PageRequest.of(page, size));
+    }
+
+    @Transactional
+    public Team createTeam(String code, String name, Authentication caller) {
+        requireOrg(caller, "ORG.TEAM.MANAGE", true);
+        if (teams.existsByCodeIgnoreCase(code.trim())) throw conflict("Team code already exists.");
+        Team saved = teams.save(new Team(code, name, businessDates.today(), now()));
+        audit("TEAM_CREATED", "TEAM", saved.getId(), null,
+                "code=" + saved.getCode() + ";name=" + saved.getName(), caller);
+        return saved;
+    }
+
+    @Transactional
+    public Team updateTeam(Long teamId, String ifMatch, String code, String name,
+            boolean active, LocalDate effectiveTo, Authentication caller) {
+        requireOrg(caller, "ORG.TEAM.MANAGE", true);
+        Team team = lockTeam(teamId);
+        requireVersion(ifMatch, team.getRowVersion());
+        if (!team.getCode().equalsIgnoreCase(code.trim())
+                && teams.existsByCodeIgnoreCaseAndIdNot(code.trim(), teamId)) {
+            throw conflict("Team code already exists.");
+        }
+        String before = "code=" + team.getCode() + ";name=" + team.getName()
+                + ";status=" + team.getStatus() + ";validTo=" + team.getValidTo();
+        if (active && team.getStatus() != Team.Status.ACTIVE) {
+            throw new InvalidOrganizationState("A deactivated team cannot be reactivated; create a new team.");
+        }
+        try {
+            team.updateProfile(code, name, now());
+            if (!active) {
+                if (effectiveTo == null) throw validation("effectiveTo is required when deactivating a team.");
+                LocalDate today = businessDates.today();
+                boolean leadContinues = teamLeads.findTeamHistoryForUpdate(teamId).stream()
+                        .anyMatch(lead -> lead.getValidTo() == null || lead.getValidTo().isAfter(effectiveTo));
+                boolean membershipContinues = memberships.findByTeamIdOrderByValidFromDesc(teamId).stream()
+                        .filter(m -> m.getStatus() == TeamMembership.Status.ACTIVE)
+                        .anyMatch(m -> m.getValidTo() == null || m.getValidTo().isAfter(effectiveTo));
+                if (effectiveTo.isBefore(today) || leadContinues || membershipContinues) {
+                    throw new InvalidOrganizationState(
+                            "End active Team Lead assignments and memberships on or before the team end date first; historical intervals are preserved.");
+                }
+                team.deactivate(effectiveTo, now());
+            }
+        } catch (IllegalArgumentException exception) {
+            throw validation(exception.getMessage());
+        }
+        entityManager.flush();
+        audit(active ? "TEAM_UPDATED" : "TEAM_DEACTIVATED", "TEAM", teamId, before,
+                "code=" + team.getCode() + ";name=" + team.getName()
+                        + ";status=" + team.getStatus() + ";validTo=" + team.getValidTo(), caller);
+        return team;
+    }
+
+    @Transactional(readOnly = true)
+    public List<TeamMembership> memberships(Long employeeId, Authentication caller) {
+        requireEmployeeScope(employeeId, caller, true);
+        employees.findById(employeeId).orElseThrow(() -> notFound("Employee not found."));
+        return memberships.findByEmployeeIdOrderByValidFromDesc(employeeId);
+    }
+
+    @Transactional
+    public TeamMembership addMembership(Long employeeId, Long teamId, LocalDate from, LocalDate to,
+            Authentication caller) {
+        requireOrg(caller, "ORG.MEMBERSHIP.MANAGE", true);
+        Team team = teams.findById(teamId).orElseThrow(() -> notFound("Team not found."));
+        if (team.getStatus() != Team.Status.ACTIVE || from == null || from.isBefore(team.getValidFrom())
+                || (team.getValidTo() != null && (to == null || to.isAfter(team.getValidTo())))) {
+            throw validation("Membership dates must be within an active team's effective interval.");
+        }
+        Employee employee = employees.findByIdForUpdate(employeeId)
+                .orElseThrow(() -> notFound("Employee not found."));
+        if (employee.getStatus() != Employee.Status.ACTIVE) {
+            throw validation("Inactive employees cannot receive new team memberships.");
+        }
+        List<TeamMembership> history = memberships.findEmployeeHistoryForUpdate(employeeId);
+        try {
+            MembershipPolicy.requireNoOverlap(history, from, to);
+            TeamMembership saved = memberships.save(new TeamMembership(employeeId, teamId, from, to, now()));
+            audit("TEAM_MEMBERSHIP_CREATED", "TEAM_MEMBERSHIP", saved.getId(), null,
+                    "employeeId=" + employee.getId() + ";teamId=" + teamId + ";from=" + from + ";to=" + to,
+                    caller);
+            return saved;
+        } catch (IllegalArgumentException exception) {
+            throw validation(exception.getMessage());
+        }
+    }
+
+    @Transactional
+    public TeamMembership correctFutureMembership(Long employeeId, Long membershipId, String ifMatch,
+            LocalDate from, LocalDate to, String reason, Authentication caller) {
+        requireOrg(caller, "ORG.MEMBERSHIP.MANAGE", true);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw validation("A correction reason of at most 500 characters is required.");
+        }
+        Employee employee = employees.findByIdForUpdate(employeeId)
+                .orElseThrow(() -> notFound("Employee not found."));
+        TeamMembership membership = memberships.findByIdForUpdate(membershipId)
+                .filter(row -> row.getEmployeeId().equals(employeeId))
+                .orElseThrow(() -> notFound("Team membership not found."));
+        requireVersion(ifMatch, membership.getRowVersion());
+        Team team = teams.findById(membership.getTeamId()).orElseThrow(() -> notFound("Team not found."));
+        if (team.getStatus() != Team.Status.ACTIVE || from == null || from.isBefore(team.getValidFrom())
+                || (team.getValidTo() != null && (to == null || to.isAfter(team.getValidTo())))) {
+            throw validation("Corrected membership dates must be within an active team's effective interval.");
+        }
+        List<TeamMembership> history = memberships.findEmployeeHistoryForUpdate(employeeId);
+        List<TeamMembership> otherIntervals = history.stream()
+                .filter(row -> !row.getId().equals(membershipId)).toList();
+        try {
+            MembershipPolicy.requireNoOverlap(otherIntervals, from, to);
+            String before = "from=" + membership.getValidFrom() + ";to=" + membership.getValidTo();
+            membership.correctFutureInterval(from, to, businessDates.today(), now());
+            entityManager.flush();
+            audit("TEAM_MEMBERSHIP_CORRECTED", "TEAM_MEMBERSHIP", membershipId, before,
+                    truncate("from=" + from + ";to=" + to + ";reason=" + reason.trim(), 255), caller);
+            return membership;
+        } catch (IllegalArgumentException exception) {
+            throw validation(exception.getMessage());
+        }
+    }
+
+    @Transactional
+    public TeamMembership endMembership(Long employeeId, Long membershipId, String ifMatch,
+            LocalDate effectiveTo, String reason, Authentication caller) {
+        requireOrg(caller, "ORG.MEMBERSHIP.MANAGE", true);
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw validation("A reason of at most 500 characters is required.");
+        }
+        employees.findByIdForUpdate(employeeId).orElseThrow(() -> notFound("Employee not found."));
+        TeamMembership membership = memberships.findByIdForUpdate(membershipId)
+                .filter(row -> row.getEmployeeId().equals(employeeId))
+                .orElseThrow(() -> notFound("Team membership not found."));
+        requireVersion(ifMatch, membership.getRowVersion());
+        Team team = teams.findById(membership.getTeamId()).orElseThrow(() -> notFound("Team not found."));
+        if (team.getValidTo() != null && (effectiveTo == null || effectiveTo.isAfter(team.getValidTo()))) {
+            throw validation("Membership cannot extend beyond the team's effective end date.");
+        }
+        String before = "from=" + membership.getValidFrom() + ";to=" + membership.getValidTo();
+        try {
+            membership.endOn(effectiveTo, businessDates.today(), now());
+        } catch (IllegalArgumentException exception) {
+            throw validation(exception.getMessage());
+        }
+        entityManager.flush();
+        audit("TEAM_MEMBERSHIP_ENDED", "TEAM_MEMBERSHIP", membershipId, before,
+                truncate("from=" + membership.getValidFrom() + ";to=" + effectiveTo + ";reason=" + reason.trim(), 255),
+                caller);
+        return membership;
+    }
+
+    @Transactional(readOnly = true)
+    public TeamLeadHistory teamLeadHistory(Long teamId, int page, int size, Authentication caller) {
+        Team team = teams.findById(teamId).orElseThrow(() -> notFound("Team not found."));
+        requirePermission(caller, "ORG.USER.READ");
+        List<TeamLeadAssignment> rows = teamLeads.findByTeamIdOrderByValidFromDesc(teamId);
+        if (!authorization.isOrganizationScoped(caller)) {
+            Long ownId = authorization.ownEmployeeId(caller);
+            boolean teamScoped = authorization.teamScopes(caller).contains(teamId);
+            rows = rows.stream().filter(row -> teamScoped || (ownId != null && ownId.equals(row.getEmployeeId()))).toList();
+            if (!teamScoped && (ownId == null || rows.isEmpty())) throw notFound("Team Lead history not found.");
+        }
+        return new TeamLeadHistory(slice(rows, page, size), team.getRowVersion());
+    }
+
+    @Transactional
+    public TeamLeadMutation appointTeamLead(Long teamId, String ifMatch, Long employeeId,
+            LocalDate from, Authentication caller) {
+        requireOrg(caller, "ORG.TEAM_LEAD.MANAGE", true);
+        Team team = lockTeam(teamId);
+        requireVersion(ifMatch, team.getRowVersion());
+        List<TeamLeadAssignment> history = teamLeads.findTeamHistoryForUpdate(teamId);
+        try {
+            TeamLeadAssignmentPolicy.requireNoTeamOverlap(history, teamId, from, null);
+            requireTeamLeadEligibility(employeeId, teamId, from, null);
+        } catch (IllegalArgumentException exception) { throw validation(exception.getMessage()); }
+        TeamLeadAssignment saved = teamLeads.save(new TeamLeadAssignment(teamId, employeeId, from, null,
+                actorId(caller), now()));
+        team.touch(now());
+        entityManager.flush();
+        audit("TEAM_LEAD_APPOINTED", "TEAM_LEAD_ASSIGNMENT", saved.getId(), null,
+                assignmentReference(saved), caller);
+        return new TeamLeadMutation(saved, team.getRowVersion());
+    }
+
+    @Transactional
+    public TeamLeadMutation replaceTeamLead(Long teamId, Long assignmentId, String ifMatch,
+            Long employeeId, LocalDate effectiveFrom, Authentication caller) {
+        requireOrg(caller, "ORG.TEAM_LEAD.MANAGE", true);
+        Team team = lockTeam(teamId);
+        requireVersion(ifMatch, team.getRowVersion());
+        List<TeamLeadAssignment> history = teamLeads.findTeamHistoryForUpdate(teamId);
+        TeamLeadAssignment predecessor = history.stream().filter(a -> a.getId().equals(assignmentId))
+                .findFirst().orElseThrow(() -> notFound("Team Lead assignment not found."));
+        if (!effectiveFrom.isAfter(predecessor.getValidFrom())
+                || (predecessor.getValidTo() != null && effectiveFrom.isAfter(predecessor.getValidTo()))) {
+            throw validation("Replacement date must fall after the predecessor start and within its interval.");
+        }
+        String before = assignmentReference(predecessor);
+        predecessor.closeOn(effectiveFrom.minusDays(1));
+        try {
+            TeamLeadAssignmentPolicy.requireNoTeamOverlap(history.stream().filter(a -> a != predecessor).toList(),
+                    teamId, effectiveFrom, null);
+            requireTeamLeadEligibility(employeeId, teamId, effectiveFrom, null);
+        } catch (IllegalArgumentException exception) { throw validation(exception.getMessage()); }
+        TeamLeadAssignment successor = teamLeads.save(new TeamLeadAssignment(teamId, employeeId, effectiveFrom,
+                null, actorId(caller), now()));
+        team.touch(now());
+        entityManager.flush();
+        audit("TEAM_LEAD_REPLACED", "TEAM_LEAD_ASSIGNMENT", successor.getId(), before,
+                "predecessor=" + assignmentReference(predecessor) + ";successor=" + assignmentReference(successor), caller);
+        return new TeamLeadMutation(successor, team.getRowVersion());
+    }
+
+    @Transactional
+    public TeamLeadAssignment terminateTeamLead(Long teamId, Long assignmentId, String ifMatch,
+            LocalDate effectiveTo, Authentication caller) {
+        requireOrg(caller, "ORG.TEAM_LEAD.MANAGE", true);
+        Team team = lockTeam(teamId);
+        List<TeamLeadAssignment> history = teamLeads.findTeamHistoryForUpdate(teamId);
+        TeamLeadAssignment assignment = history.stream().filter(a -> a.getId().equals(assignmentId))
+                .findFirst().orElseThrow(() -> notFound("Team Lead assignment not found."));
+        requireVersion(ifMatch, assignment.getRowVersion());
+        String before = assignmentReference(assignment);
+        try { assignment.closeOn(effectiveTo); }
+        catch (IllegalArgumentException exception) { throw validation(exception.getMessage()); }
+        team.touch(now());
+        entityManager.flush();
+        audit("TEAM_LEAD_TERMINATED", "TEAM_LEAD_ASSIGNMENT", assignmentId, before,
+                assignmentReference(assignment), caller);
+        return assignment;
+    }
+
+    @Transactional
+    public TeamLeadAssignment correctTeamLead(Long teamId, Long assignmentId, String ifMatch,
+            LocalDate from, LocalDate to, Authentication caller) {
+        requireOrg(caller, "ORG.TEAM_LEAD.MANAGE", true);
+        Team team = lockTeam(teamId);
+        List<TeamLeadAssignment> history = teamLeads.findTeamHistoryForUpdate(teamId);
+        TeamLeadAssignment assignment = history.stream().filter(a -> a.getId().equals(assignmentId))
+                .findFirst().orElseThrow(() -> notFound("Team Lead assignment not found."));
+        requireVersion(ifMatch, assignment.getRowVersion());
+        if (assignment.getValidTo() == null || !assignment.getValidTo().isBefore(businessDates.today())) {
+            throw validation("Only a closed historical Team Lead assignment can be corrected.");
+        }
+        String before = assignmentReference(assignment);
+        try {
+            TeamLeadAssignmentPolicy.requireNoTeamOverlap(history.stream().filter(a -> a != assignment).toList(),
+                    teamId, from, to);
+            assignment.correctPeriod(from, to);
+        } catch (IllegalArgumentException exception) { throw validation(exception.getMessage()); }
+        team.touch(now());
+        entityManager.flush();
+        audit("TEAM_LEAD_HISTORY_CORRECTED", "TEAM_LEAD_ASSIGNMENT", assignmentId, before,
+                assignmentReference(assignment), caller);
+        return assignment;
+    }
+
+    private void requireTeamLeadEligibility(Long employeeId, Long teamId, LocalDate from, LocalDate to) {
+        Employee employee = employees.findByIdForUpdate(employeeId)
+                .orElseThrow(() -> notFound("Employee not found."));
+        Team team = teams.findById(teamId).orElseThrow(() -> notFound("Team not found."));
+        if (employee.getStatus() != Employee.Status.ACTIVE) {
+            throw validation("Inactive employees cannot be assigned as Team Leads.");
+        }
+        if (team.getStatus() != Team.Status.ACTIVE || from.isBefore(team.getValidFrom())
+                || (team.getValidTo() != null
+                && (to == null || to.isAfter(team.getValidTo())))) {
+            throw validation("Team Lead assignment dates must remain within an active team's interval.");
+        }
+        List<TeamLeadAssignmentPolicy.EffectiveInterval> roleIntervals = teamLeads
+                .findTeamLeadRoleIntervals(employeeId).stream()
+                .map(i -> new TeamLeadAssignmentPolicy.EffectiveInterval(i.getValidFrom(), i.getValidTo())).toList();
+        List<TeamLeadAssignmentPolicy.EffectiveInterval> membershipIntervals = memberships
+                .findByEmployeeIdOrderByValidFromDesc(employeeId).stream()
+                .filter(m -> m.getTeamId().equals(teamId))
+                .map(m -> new TeamLeadAssignmentPolicy.EffectiveInterval(m.getValidFrom(), m.getValidTo())).toList();
+        TeamLeadAssignmentPolicy.requireEligibleThroughout(roleIntervals, membershipIntervals, from, to);
+    }
+
+    private Team lockTeam(Long id) {
+        return teams.findByIdForUpdate(id).orElseThrow(() -> notFound("Team not found."));
+    }
+
+    private void requireEmployeeScope(Long employeeId, Authentication caller, boolean includeHistory) {
+        if (authorization.isOrganizationScoped(caller) || Objects.equals(authorization.ownEmployeeId(caller), employeeId)) return;
+        Set<Long> teamIds = authorization.teamScopes(caller);
+        if (teamIds.isEmpty()) throw notFound("Employee not found.");
+        LocalDate today = businessDates.today();
+        boolean visible = memberships.findByEmployeeIdOrderByValidFromDesc(employeeId).stream()
+                .anyMatch(m -> teamIds.contains(m.getTeamId())
+                        && (includeHistory || contains(m.getValidFrom(), m.getValidTo(), today)));
+        if (!visible) throw notFound("Employee not found.");
+    }
+
+    private void requireOrg(Authentication caller, String permission, boolean admin) {
+        if (!authorization.hasOrganizationPermission(caller, permission, admin)) {
+            throw new AccessDeniedException("Organization permission and scope are required.");
+        }
+    }
+
+    private void requirePermission(Authentication caller, String permission) {
+        if (!authorization.hasPermission(caller, permission)) throw new AccessDeniedException("Permission is required.");
+    }
+
+    private Long actorId(Authentication caller) {
+        return accounts.findByUsernameIgnoreCase(caller.getName()).map(a -> a.getId())
+                .orElseThrow(() -> new AccessDeniedException("Authenticated account attribution is unavailable."));
+    }
+
+    private void audit(String action, String type, Long targetId, String before, String after,
+            Authentication caller) {
+        Long actor = actorId(caller);
+        LocalDateTime timestamp = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        audit.append(actor, "USER", action, type, targetId, timestamp, null, null,
+                truncate(before, 255), truncate(after, 255), "ORGANIZATION", timestamp);
+    }
+
+    private static String employeeReference(Employee employee) {
+        return "employeeCode=" + employee.getEmployeeCode() + ";rowVersion=" + employee.getRowVersion();
+    }
+    private static String assignmentReference(TeamLeadAssignment assignment) {
+        return "employeeId=" + assignment.getEmployeeId() + ";from=" + assignment.getValidFrom()
+                + ";to=" + assignment.getValidTo() + ";rowVersion=" + assignment.getRowVersion();
+    }
+    private static String truncate(String value, int size) { return value == null || value.length() <= size ? value : value.substring(0, size); }
+    public static String etag(long version) { return "\"" + version + "\""; }
+    private void requireVersion(String supplied, long actual) {
+        if (!etag(actual).equals(supplied)) throw conflict("If-Match version is stale.");
+    }
+    private Instant now() { return clock.instant(); }
+    private static boolean contains(LocalDate from, LocalDate to, LocalDate date) {
+        return !date.isBefore(from) && (to == null || !date.isAfter(to));
+    }
+    private static <T> Page<T> slice(List<T> values, int page, int size) {
+        int start = (int) Math.min((long) page * size, values.size());
+        int end = (int) Math.min((long) start + size, values.size());
+        return new PageImpl<>(values.subList(start, end), PageRequest.of(page, size), values.size());
+    }
+    private static InvalidOrganizationState conflict(String message) { return new InvalidOrganizationState(message); }
+    private static OrganizationValidationException validation(String message) { return new OrganizationValidationException(message); }
+    private static OrganizationNotFound notFound(String message) { return new OrganizationNotFound(message); }
+
+    public record TeamLeadHistory(Page<TeamLeadAssignment> page, long collectionVersion) { }
+    public record TeamLeadMutation(TeamLeadAssignment assignment, long collectionVersion) { }
+    public static class InvalidOrganizationState extends RuntimeException { public InvalidOrganizationState(String message) { super(message); } }
+    public static class OrganizationValidationException extends RuntimeException { public OrganizationValidationException(String message) { super(message); } }
+    public static class OrganizationNotFound extends RuntimeException { public OrganizationNotFound(String message) { super(message); } }
+}

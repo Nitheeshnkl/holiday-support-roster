@@ -29,3 +29,26 @@ export function withdrawAvailability(availabilityId, ifMatch) {
     ifMatch: requireIfMatch(ifMatch),
   });
 }
+
+export function listAvailabilityOnBehalfGrants({ signal } = {}) {
+  return apiRequest('/availability/on-behalf-grants', {
+    method: 'GET',
+    signal,
+  });
+}
+
+export function createAvailabilityOnBehalfGrant(input) {
+  return apiRequest('/availability/on-behalf-grants', {
+    method: 'POST',
+    body: input,
+  });
+}
+
+export function revokeAvailabilityOnBehalfGrant(grantId, input, ifMatch) {
+  return apiRequest(`/availability/on-behalf-grants/${encodeURIComponent(grantId)}/revoke`, {
+    method: 'POST',
+    body: input,
+    ifMatch: requireIfMatch(ifMatch),
+  });
+}
+

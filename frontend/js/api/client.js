@@ -67,6 +67,7 @@ export async function apiRequest(
     ifMatch = null,
     idempotencyKey = null,
     signal = undefined,
+    timeoutMs = 30000,
     skipUnauthorizedRedirect = false,
   } = {}
 ) {
@@ -99,6 +100,27 @@ export async function apiRequest(
     headers['Idempotency-Key'] = idempotencyKey;
   }
 
+  const controller = new AbortController();
+  let timedOut = false;
+  let timeoutId = null;
+  const onCallerAbort = () => controller.abort();
+
+  if (signal) {
+    if (signal.aborted) {
+      const abortErr = new Error('The operation was aborted.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+
+  if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
+
   let response;
   try {
     if (mockMode) {
@@ -108,7 +130,7 @@ export async function apiRequest(
         query,
         headers,
         body,
-        signal,
+        signal: controller.signal,
       });
     } else {
       response = await fetch(buildUrl(path, query), {
@@ -116,16 +138,26 @@ export async function apiRequest(
         credentials: 'same-origin',
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
-        signal,
+        signal: controller.signal,
       });
     }
   } catch (err) {
-    if (err?.name === 'AbortError') throw err;
+    if (timedOut) {
+      throw new ApiError({
+        status: 408,
+        code: 'REQUEST_TIMEOUT',
+        message: 'The request timed out. Please check your connection and try again.',
+      });
+    }
+    if (err?.name === 'AbortError' || signal?.aborted) throw err;
     throw new ApiError({
       status: 0,
       code: 'NETWORK_ERROR',
       message: 'Unable to reach the server. Check your connection and try again.',
     });
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    if (signal) signal.removeEventListener('abort', onCallerAbort);
   }
 
   if (response.status === 204) {

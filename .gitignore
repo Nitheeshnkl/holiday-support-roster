@@ -1,2 +1,20 @@
+# Environment secrets
+.env
 
+# Database backups
+*.sql
+*.sql.gz
+*.dump
+
+# macOS
 .DS_Store
+
+# Java / Maven build output
+target/
+
+# Node dependencies
+node_modules/
+
+# Application logs
+*.log
+logs/

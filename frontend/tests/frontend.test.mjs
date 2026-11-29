@@ -386,7 +386,7 @@ test('all API v2 OpenAPI operations are represented in frontend/js/api and no fo
       if (operationMatch) operationIds.push(operationMatch[1]);
     }
   }
-  assert.equal(operationIds.length, 65);
+  assert.equal(operationIds.length, 76);
   assert.equal(new Set(operationIds).size, operationIds.length);
 
   const allApiFns = new Set([
@@ -848,6 +848,50 @@ test('mock adapter OpenAPI v3 parity: account-status PUT, 204s, collection ETag,
     assert.ok(memberReqs.items.every((r) => r.requestedForEmployeeId === 103 || r.requesterUserAccountId === 3));
   } finally {
     clearSession();
+    resetConfigCache();
+  }
+});
+
+test('config.js supports explicit apiMode=mock and apiMode=real isolation', () => {
+  const mockCfg = loadConfig(makeMockDoc(''), {
+    __ROSTER_CONFIG__: { apiMode: 'mock' },
+    location: { hostname: 'localhost', search: '' },
+  });
+  assert.equal(mockCfg.mockMode, true);
+  assert.equal(mockCfg.apiMode, 'mock');
+
+  const realCfg = loadConfig(makeMockDoc('/'), {
+    __ROSTER_CONFIG__: { apiMode: 'real', mockMode: true },
+    location: { hostname: 'localhost', search: '?mock=1' },
+  });
+  assert.equal(realCfg.mockMode, false);
+  assert.equal(realCfg.apiMode, 'real');
+
+  assert.throws(
+    () =>
+      loadConfig(makeMockDoc('/'), {
+        __ROSTER_CONFIG__: { apiMode: 'invalid' },
+        location: { hostname: 'localhost', search: '' },
+      }),
+    ConfigurationError
+  );
+});
+
+test('apiRequest enforces timeoutMs and normalizes REQUEST_TIMEOUT (408)', async () => {
+  resetConfigCache();
+  globalThis.window = {
+    __ROSTER_CONFIG__: { apiMode: 'mock' },
+    location: { hostname: 'localhost', search: '' },
+  };
+  globalThis.document = makeMockDoc('');
+  configureMockBehavior({ delayMs: 80 });
+  try {
+    await assert.rejects(
+      () => apiRequest('/session/csrf', { method: 'GET', timeoutMs: 15 }),
+      (err) => err.status === 408 && err.code === 'REQUEST_TIMEOUT'
+    );
+  } finally {
+    configureMockBehavior({ delayMs: 0 });
     resetConfigCache();
   }
 });

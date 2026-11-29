@@ -86,3 +86,20 @@ export function createRosterRevision(versionId, input, ifMatch, idempotencyKey) 
     idempotencyKey,
   });
 }
+
+export function listStandbyVacancies({ status, signal } = {}) {
+  return apiRequest('/standby-vacancies', {
+    method: 'GET',
+    query: { status },
+    signal,
+  });
+}
+
+export function resolveStandbyVacancy(vacancyId, input, ifMatch) {
+  return apiRequest(`/standby-vacancies/${encodeURIComponent(vacancyId)}/resolve`, {
+    method: 'POST',
+    body: input,
+    ifMatch: requireIfMatch(ifMatch),
+  });
+}
+

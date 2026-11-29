@@ -1,4 +1,5 @@
 import { el, clear, svgIcon, announceStatus } from '../utils/dom.js';
+import { getConfig } from '../config.js';
 import { formatDateTimeUtc } from '../utils/date.js';
 import {
   hasAnyPermission,
@@ -326,7 +327,17 @@ export function renderAppShell({
     { className: 'app-header__left' },
     menuBtn,
     brandLink,
-    pageTitle ? el('span', { className: 'app-header__context' }, pageTitle) : null
+    pageTitle ? el('span', { className: 'app-header__context' }, pageTitle) : null,
+    getConfig().mockMode
+      ? el(
+          'span',
+          {
+            className: 'badge badge--info',
+            title: 'Local mock demonstration mode — changes are stored in memory only',
+          },
+          'Demo mode'
+        )
+      : null
   );
 
   const utilities = [];

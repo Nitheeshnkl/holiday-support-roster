@@ -6,17 +6,18 @@ import { createPreviewRuntimeConfig } from './js/preview-config.js';
 
 const frontendDir = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
+const backendUrl = process.env.BACKEND_URL || 'http://127.0.0.1:8080';
 
 function getSandboxUrl() {
-  if (process.env.V0_SANDBOX_URL) return process.env.V0_SANDBOX_URL;
+  if (process.env.ROSTER_PREVIEW_URL) return process.env.ROSTER_PREVIEW_URL;
   if (process.env.NODE_ENV === 'production') return '';
 
   const envFile = path.resolve(frontendDir, '../.env.development.local');
   if (!fs.existsSync(envFile)) return '';
 
   const line = fs.readFileSync(envFile, 'utf8').split(/\r?\n/)
-    .find((entry) => entry.startsWith('V0_SANDBOX_URL='));
-  return line ? line.slice('V0_SANDBOX_URL='.length).trim().replace(/^(?:\"(.*)\"|'(.*)')$/, '$1$2') : '';
+    .find((entry) => entry.startsWith('ROSTER_PREVIEW_URL='));
+  return line ? line.slice('ROSTER_PREVIEW_URL='.length).trim().replace(/^(?:\"(.*)\"|'(.*)')$/, '$1$2') : '';
 }
 
 const sandboxUrl = getSandboxUrl();
@@ -30,7 +31,31 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer((req, res) => {
-  const reqPath = (req.url || '/').split('?')[0];
+  const reqUrl = req.url || '/';
+  const reqPath = reqUrl.split('?')[0];
+
+  if (reqPath.startsWith('/api/') || reqPath.startsWith('/actuator/')) {
+    const backendTarget = new URL(reqUrl, backendUrl);
+    const headers = { ...req.headers, host: backendTarget.host };
+    const proxyReq = http.request(
+      backendTarget,
+      {
+        method: req.method,
+        headers,
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode, proxyRes.headers);
+        proxyRes.pipe(res);
+      }
+    );
+    proxyReq.on('error', (err) => {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Backend unavailable', details: err.message }));
+    });
+    req.pipe(proxyReq);
+    return;
+  }
+
   let filePath = path.join(frontendDir, reqPath === '/' ? 'index.html' : reqPath);
   if (!filePath.startsWith(frontendDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(frontendDir, 'index.html');
