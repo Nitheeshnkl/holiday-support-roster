@@ -36,8 +36,14 @@ export async function renderStandbyPage({ container, navigate, signal }) {
       el(
         'div',
         { className: 'page-header__title-group' },
-        el('h1', { id: 'main-heading', tabindex: '-1' }, 'Standby and activation'),
-        el('p', { className: 'muted' }, 'Backup Standby designations and approved replacement activation logging (STB-01).')
+        el('h1', { id: 'main-heading', tabindex: '-1' }, canActivate ? 'Standby and activation' : 'Standby overview'),
+        el(
+          'p',
+          { className: 'muted' },
+          canActivate
+            ? 'Backup Standby designations and approved replacement activation logging (STB-01).'
+            : 'Read-only overview of scheduled Standby (backup) designations. Operational activation is restricted to authorized operators.'
+        )
       )
     ),
     createAlert({

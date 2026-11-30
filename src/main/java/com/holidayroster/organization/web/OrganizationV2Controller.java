@@ -52,9 +52,14 @@ public class OrganizationV2Controller {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("@organizationAuthorization.hasOrganizationPermission(authentication, 'ORG.USER.MANAGE', true)")
     public EmployeeView createEmployee(@Valid @RequestBody EmployeeInput input, Authentication authentication) {
-        return EmployeeView.from(service.createEmployee(input.employeeCode(), input.firstName(), input.lastName(),
-                input.workEmail(), input.employmentStartDate(), input.employmentEndDate(),
-                input.rotationEligibleFrom(), input.rotationEligibleTo(), authentication));
+        Employee created = (input.roleCode() == null || input.roleCode().isBlank())
+                ? service.createEmployee(input.employeeCode(), input.firstName(), input.lastName(),
+                        input.workEmail(), input.employmentStartDate(), input.employmentEndDate(),
+                        input.rotationEligibleFrom(), input.rotationEligibleTo(), authentication)
+                : service.createEmployee(input.employeeCode(), input.firstName(), input.lastName(),
+                        input.workEmail(), input.employmentStartDate(), input.employmentEndDate(),
+                        input.rotationEligibleFrom(), input.rotationEligibleTo(), input.roleCode(), authentication);
+        return EmployeeView.from(created);
     }
 
     @GetMapping("/employees/{employeeId}")
@@ -247,7 +252,8 @@ public class OrganizationV2Controller {
     public record EmployeeInput(@NotBlank @Size(max=40) String employeeCode,
             @NotBlank @Size(max=100) String firstName, @NotBlank @Size(max=100) String lastName,
             @NotBlank @Email @Size(max=254) String workEmail, @NotNull LocalDate employmentStartDate,
-            LocalDate employmentEndDate, LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo) { }
+            LocalDate employmentEndDate, LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo,
+            @Size(max=40) String roleCode) { }
     public record EmployeeLifecycleInput(@NotNull Boolean active) { }
     public record EmployeeView(Long id, String employeeCode, String firstName, String lastName, String displayName,
             String workEmail, LocalDate employmentStartDate, LocalDate employmentEndDate,

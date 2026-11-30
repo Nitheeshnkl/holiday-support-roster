@@ -17,4 +17,4 @@ node_modules/
 
 # Application logs
 *.log
-logs/
+logs/q

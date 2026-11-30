@@ -41,8 +41,25 @@ public class RosterController {
     @PostMapping({"/api/v1/roster-periods", "/api/v2/roster-periods"})
     @ResponseStatus(HttpStatus.CREATED)
     public PeriodView createPeriod(@Valid @RequestBody RosterPeriodInput input, Authentication authentication) {
+        boolean requireHolidays = input.holidayIds() != null;
         return PeriodView.from(service.createPeriod(input.periodCode(), input.periodName(),
-                input.startDate(), input.endDate(), authentication));
+                input.startDate(), input.endDate(), input.holidayIds(), requireHolidays, authentication));
+    }
+
+    @GetMapping({"/api/v1/roster-periods/{periodId}", "/api/v2/roster-periods/{periodId}"})
+    public PeriodDetailView getPeriod(@PathVariable long periodId, Authentication authentication) {
+        RosterService.PeriodDetail detail = service.getPeriodDetail(periodId, authentication);
+        return new PeriodDetailView(PeriodView.from(detail.period()),
+                detail.holidays().stream().map(PeriodHolidayView::from).toList());
+    }
+
+    @PutMapping({"/api/v1/roster-periods/{periodId}/holidays", "/api/v2/roster-periods/{periodId}/holidays"})
+    public List<PeriodHolidayView> updatePeriodHolidays(
+            @PathVariable long periodId,
+            @Valid @RequestBody PeriodHolidaysInput input,
+            Authentication authentication) {
+        return service.updatePeriodHolidays(periodId, input.holidayIds(), authentication).stream()
+                .map(PeriodHolidayView::from).toList();
     }
 
     @PostMapping({"/api/v1/roster-periods/{periodId}/generate", "/api/v2/roster-periods/{periodId}/generate"})
@@ -157,7 +174,16 @@ public class RosterController {
                                       Boolean cancelled) { }
     public record RosterPeriodInput(@NotBlank @Size(max = 40) String periodCode,
                                     @NotBlank @Size(max = 120) String periodName,
-                                    @NotNull LocalDate startDate, @NotNull LocalDate endDate) { }
+                                    @NotNull LocalDate startDate, @NotNull LocalDate endDate,
+                                    List<Long> holidayIds) { }
+    public record PeriodHolidaysInput(@NotNull List<Long> holidayIds) { }
+    public record PeriodHolidayView(Long id, String name, LocalDate holidayDate, int primaryCount, int standbyCount, String status) {
+        static PeriodHolidayView from(com.holidayroster.calendar.domain.Holiday h) {
+            return new PeriodHolidayView(h.getId(), h.getName(), h.getHolidayDate(),
+                    h.getPrimaryCount(), h.getStandbyCount(), h.getStatus().name());
+        }
+    }
+    public record PeriodDetailView(PeriodView period, List<PeriodHolidayView> holidays) { }
     public record GenerationRequest(@Size(max = 40) String algorithmVersion,
                                     @Size(max = 40) String policyVersion) { }
     public record DraftAssignmentInput(@NotNull Long holidayId, @NotNull RosterSlot.Type slotType,

@@ -11,6 +11,7 @@ import { confirmDialog } from '../../components/dialog.js';
 import { hasAnyPermission, hasPermission } from '../../state/session-store.js';
 import { resolveIfMatch } from '../../api/client.js';
 import * as rosterApi from '../../api/roster.js';
+import * as holidaysApi from '../../api/holidays.js';
 import { isAbortError } from '../../api/errors.js';
 
 function pickActiveVersion(roster, requestedStatus) {
@@ -52,6 +53,7 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
 
   if (canCreatePeriod) {
     const errBox = el('div', { className: 'stack-sm' });
+    const holidaySelectionHost = el('div', { className: 'stack-sm' });
     const submitBtn = el('button', { type: 'submit', className: 'btn btn-primary' }, 'Create roster period');
     const form = el(
       'form',
@@ -66,9 +68,71 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
         createField({ name: 'startDate', label: 'Start date', type: 'date', required: true }),
         createField({ name: 'endDate', label: 'End date', type: 'date', required: true })
       ),
+      holidaySelectionHost,
       el('div', { className: 'cluster' }, submitBtn)
     );
     formHost.appendChild(form);
+
+    const startInput = form.elements.namedItem('startDate');
+    const endInput = form.elements.namedItem('endDate');
+
+    const loadMatchingHolidays = async () => {
+      const s = startInput.value;
+      const e = endInput.value;
+      clear(holidaySelectionHost);
+      if (!s || !e || e < s) return;
+      holidaySelectionHost.appendChild(el('p', { className: 'muted' }, 'Checking active holidays in date range…'));
+      try {
+        const res = await holidaysApi.listHolidays({ fromDate: s, toDate: e, page: 0, pageSize: 100, signal });
+        if (signal?.aborted) return;
+        clear(holidaySelectionHost);
+        const active = (res?.items || []).filter((h) => (h.status || 'ACTIVE') === 'ACTIVE');
+        const inactive = (res?.items || []).filter((h) => (h.status || 'ACTIVE') !== 'ACTIVE');
+        if (!active.length) {
+          holidaySelectionHost.appendChild(
+            createAlert({
+              variant: 'warning',
+              title: 'No active holidays in this date range',
+              message: 'Add or import active holidays for these dates before creating the roster period.',
+              actionLabel: 'Configure holiday',
+              onAction: () => navigate('/holidays/new'),
+            })
+          );
+          return;
+        }
+        holidaySelectionHost.append(
+          el('h3', {}, `Confirm holidays for this period (${active.length} active)`),
+          el(
+            'div',
+            { className: 'stack-sm' },
+            active.map((h) =>
+              el(
+                'label',
+                { className: 'checkbox-row' },
+                el('input', { type: 'checkbox', name: 'holidayIds', value: String(h.id), checked: true }),
+                el(
+                  'span',
+                  {},
+                  `${h.name} · ${formatIsoDate(h.holidayDate)} (Primary: ${h.primaryCount}, Standby: ${h.standbyCount})`
+                )
+              )
+            )
+          ),
+          inactive.length
+            ? el('p', { className: 'muted' }, `${inactive.length} inactive/cancelled holiday(s) in this range are excluded.`)
+            : null
+        );
+      } catch (err) {
+        if (isAbortError(err)) return;
+        clear(holidaySelectionHost);
+        holidaySelectionHost.appendChild(
+          createAlert({ variant: 'error', title: 'Could not load holidays for range', message: err.message })
+        );
+      }
+    };
+
+    startInput.addEventListener('change', loadMatchingHolidays, { signal });
+    endInput.addEventListener('change', loadMatchingHolidays, { signal });
 
     bindFormValidation(form, {
       signal,
@@ -81,6 +145,17 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
       onSubmitValid: async (fd) => {
         clearServerFieldErrors(form);
         clear(errBox);
+        const selectedHolidayIds = fd.getAll('holidayIds').map((v) => Number(v)).filter((n) => Number.isFinite(n));
+        if (!selectedHolidayIds.length) {
+          errBox.appendChild(
+            createAlert({
+              variant: 'warning',
+              title: 'No active holidays selected',
+              message: 'Select at least one active holiday within this date range (or create holidays first).',
+            })
+          );
+          return;
+        }
         submitBtn.disabled = true;
         try {
           const created = await rosterApi.createRosterPeriod({
@@ -88,6 +163,7 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
             periodName: String(fd.get('periodName') || '').trim(),
             startDate: String(fd.get('startDate')),
             endDate: String(fd.get('endDate')),
+            holidayIds: selectedHolidayIds,
           });
           showToast('Roster period created.', { variant: 'success' });
           navigate(`/roster/${created.id}`);

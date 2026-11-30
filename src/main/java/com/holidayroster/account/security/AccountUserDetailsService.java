@@ -70,6 +70,10 @@ public class AccountUserDetailsService implements UserDetailsService {
                 });
             }
             if (roles.contains("ADMIN")) resolved.add(new SimpleGrantedAuthority("SCOPE:ORG"));
+            if (roles.contains("MANAGER")) {
+                resolved.add(new SimpleGrantedAuthority("SCOPE:ORG"));
+                resolved.add(new SimpleGrantedAuthority("SCOPE:REPLACEMENT:ORGANISATION"));
+            }
             authorityRepository.effectiveTeamLeadTeamIds(account.getEmployeeId(), businessDate)
                     .forEach(team -> resolved.add(new SimpleGrantedAuthority("SCOPE:TEAM:" + team)));
         }

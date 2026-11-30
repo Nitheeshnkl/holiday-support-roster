@@ -15,6 +15,20 @@ export function createRosterPeriod(input) {
   });
 }
 
+export function getRosterPeriod(periodId, { signal } = {}) {
+  return apiRequest(`/roster-periods/${encodeURIComponent(periodId)}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
+export function updateRosterPeriodHolidays(periodId, holidayIds) {
+  return apiRequest(`/roster-periods/${encodeURIComponent(periodId)}/holidays`, {
+    method: 'PUT',
+    body: { holidayIds },
+  });
+}
+
 export function generateRosterDraft(periodId, input, idempotencyKey) {
   const hasPayload = input && Object.keys(input).some((k) => input[k]);
   return apiRequest(`/roster-periods/${encodeURIComponent(periodId)}/generate`, {

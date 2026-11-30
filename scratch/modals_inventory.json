@@ -1,0 +1,552 @@
+{
+  "dropdowns": {
+    "availability": [
+      {
+        "label": "Declaration type *",
+        "options": [
+          {
+            "value": "UNAVAILABLE",
+            "text": "Unavailable"
+          },
+          {
+            "value": "AVAILABLE",
+            "text": "Available"
+          }
+        ]
+      },
+      {
+        "label": "Page size 10 25 50 100",
+        "options": [
+          {
+            "value": "10",
+            "text": "10"
+          },
+          {
+            "value": "25",
+            "text": "25"
+          },
+          {
+            "value": "50",
+            "text": "50"
+          },
+          {
+            "value": "100",
+            "text": "100"
+          }
+        ]
+      }
+    ],
+    "holidaysNew": [],
+    "roster": [
+      {
+        "label": "Page size 10 25 50 100",
+        "options": [
+          {
+            "value": "10",
+            "text": "10"
+          },
+          {
+            "value": "25",
+            "text": "25"
+          },
+          {
+            "value": "50",
+            "text": "50"
+          },
+          {
+            "value": "100",
+            "text": "100"
+          }
+        ]
+      }
+    ],
+    "replacements": [
+      {
+        "label": "Request status",
+        "options": [
+          {
+            "value": "",
+            "text": "All statuses"
+          },
+          {
+            "value": "SUBMITTED",
+            "text": "Submitted"
+          },
+          {
+            "value": "AWAITING_MANAGER_DECISION",
+            "text": "Awaiting Manager decision"
+          },
+          {
+            "value": "APPROVED",
+            "text": "Approved"
+          },
+          {
+            "value": "REJECTED",
+            "text": "Rejected"
+          },
+          {
+            "value": "UNRESOLVED_STAFFING_GAP",
+            "text": "Unresolved staffing gap"
+          },
+          {
+            "value": "CANCELLED",
+            "text": "Cancelled"
+          }
+        ]
+      }
+    ],
+    "replacementsNew": [],
+    "handover": [
+      {
+        "label": "Item type *",
+        "options": [
+          {
+            "value": "NOTE",
+            "text": "Note"
+          },
+          {
+            "value": "CONTACT",
+            "text": "Contact"
+          },
+          {
+            "value": "REFERENCE",
+            "text": "Reference"
+          },
+          {
+            "value": "ACTION_REQUIRED",
+            "text": "Action required"
+          }
+        ]
+      }
+    ],
+    "help": [
+      {
+        "label": "Category",
+        "options": [
+          {
+            "value": "",
+            "text": "All categories"
+          },
+          {
+            "value": "1",
+            "text": "Getting Started"
+          }
+        ]
+      }
+    ],
+    "helpNew": [
+      {
+        "label": "Category *",
+        "options": [
+          {
+            "value": "1",
+            "text": "Getting Started"
+          }
+        ]
+      },
+      {
+        "label": "Publication status *",
+        "options": [
+          {
+            "value": "DRAFT",
+            "text": "Draft (admin-only)"
+          },
+          {
+            "value": "PUBLISHED",
+            "text": "Published (role-visible)"
+          },
+          {
+            "value": "RETIRED",
+            "text": "Retired"
+          }
+        ]
+      }
+    ],
+    "rosterGenerate": [],
+    "rosterDraft": [
+      {
+        "label": "Roster view state",
+        "options": [
+          {
+            "value": "",
+            "text": "Default / Active view"
+          },
+          {
+            "value": "PUBLISHED",
+            "text": "Published"
+          },
+          {
+            "value": "DRAFT",
+            "text": "Draft"
+          },
+          {
+            "value": "REVIEWED",
+            "text": "Reviewed"
+          }
+        ]
+      },
+      {
+        "label": "Slot type",
+        "options": [
+          {
+            "value": "",
+            "text": "All slots (Primary & Standby)"
+          },
+          {
+            "value": "PRIMARY",
+            "text": "Primary only"
+          },
+          {
+            "value": "STANDBY",
+            "text": "Standby only"
+          }
+        ]
+      }
+    ],
+    "rosterHistory": [
+      {
+        "label": "Source published version *",
+        "options": [
+          {
+            "value": "1",
+            "text": "Version v1 (ID #1)"
+          }
+        ]
+      },
+      {
+        "label": "Holiday *",
+        "options": [
+          {
+            "value": "1",
+            "text": "E2E Christmas Day 245938 (2026-12-25) (#1)"
+          }
+        ]
+      },
+      {
+        "label": "Change type *",
+        "options": [
+          {
+            "value": "ASSIGNMENT",
+            "text": "Assignment change"
+          },
+          {
+            "value": "DATE",
+            "text": "Holiday date change"
+          },
+          {
+            "value": "STAFFING",
+            "text": "Staffing counts change"
+          },
+          {
+            "value": "CANCELLATION",
+            "text": "Holiday cancellation"
+          }
+        ]
+      },
+      {
+        "label": "Slot type (for ASSIGNMENT)",
+        "options": [
+          {
+            "value": "",
+            "text": "—"
+          },
+          {
+            "value": "PRIMARY",
+            "text": "PRIMARY"
+          },
+          {
+            "value": "STANDBY",
+            "text": "STANDBY"
+          }
+        ]
+      }
+    ],
+    "rosterAssign": [],
+    "rosterPublish": []
+  },
+  "subroutes": {
+    "helpNew": {
+      "url": "/help/manage/new",
+      "headings": [
+        "H1:Create help article",
+        "H2:Safe content preview (text rendering only)"
+      ],
+      "buttons": [
+        "Toggle navigation",
+        "Jump ⌘K",
+        "Notifications",
+        "Mukesh User",
+        "Close navigation menu",
+        "Create article",
+        "Cancel"
+      ],
+      "inputs": [
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "title",
+          "id": "field-title-5",
+          "placeholder": ""
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "categoryId",
+          "id": "field-categoryId-6"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "publicationStatus",
+          "id": "field-publicationStatus-7"
+        },
+        {
+          "tag": "TEXTAREA",
+          "type": "textarea",
+          "name": "summary",
+          "id": "field-summary-8",
+          "placeholder": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "checkbox",
+          "name": "visibleRoleCodes",
+          "id": "field-visibleRoleCodes-1",
+          "placeholder": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "checkbox",
+          "name": "visibleRoleCodes",
+          "id": "field-visibleRoleCodes-2",
+          "placeholder": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "checkbox",
+          "name": "visibleRoleCodes",
+          "id": "field-visibleRoleCodes-3",
+          "placeholder": ""
+        },
+        {
+          "tag": "TEXTAREA",
+          "type": "textarea",
+          "name": "content",
+          "id": "field-content-4",
+          "placeholder": ""
+        }
+      ],
+      "tables": [],
+      "badges": []
+    },
+    "rosterGenerate": {
+      "url": "/roster/1/generate",
+      "headings": [
+        "H1:Generate draft roster · Period #1",
+        "H2:Generation parameters"
+      ],
+      "buttons": [
+        "Toggle navigation",
+        "Jump ⌘K",
+        "Notifications",
+        "Mukesh User",
+        "Close navigation menu",
+        "Generate draft roster",
+        "Back to roster"
+      ],
+      "inputs": [
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "algorithmVersion",
+          "id": "field-algorithmVersion-1",
+          "placeholder": ""
+        },
+        {
+          "tag": "INPUT",
+          "type": "text",
+          "name": "policyVersion",
+          "id": "field-policyVersion-2",
+          "placeholder": ""
+        }
+      ],
+      "tables": [],
+      "badges": []
+    },
+    "rosterDraft": {
+      "url": "/roster/1/draft",
+      "headings": [
+        "H1:Holiday Support 245938 (RP_245938)",
+        "H2:Holiday slots and assignments",
+        "H2:No slots or assignments in this view",
+        "H2:Generation runs and backend fairness explanations",
+        "H2:Version summary"
+      ],
+      "buttons": [
+        "Toggle navigation",
+        "Jump ⌘K",
+        "Notifications",
+        "Mukesh User",
+        "Close navigation menu",
+        "Generate draft",
+        "Versions & revisions",
+        "Generate draft"
+      ],
+      "inputs": [
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "status",
+          "id": "field-status-1"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "slotType",
+          "id": "field-slotType-2"
+        },
+        {
+          "tag": "INPUT",
+          "type": "date",
+          "name": "holidayDate",
+          "id": "field-holidayDate-3",
+          "placeholder": ""
+        }
+      ],
+      "tables": [
+        {
+          "headers": [
+            "Run #",
+            "Version ID",
+            "Algorithm / Policy",
+            "Status",
+            "Feasibility summary"
+          ],
+          "rows": 1
+        }
+      ],
+      "badges": [
+        "Published",
+        "Succeeded"
+      ]
+    },
+    "rosterHistory": {
+      "url": "/roster/1/history",
+      "headings": [
+        "H1:Version history & revisions · Holiday Support 245938",
+        "H2:Create reasoned correction revision (works for open or closed periods)"
+      ],
+      "buttons": [
+        "Toggle navigation",
+        "Jump ⌘K",
+        "Notifications",
+        "Mukesh User",
+        "Close navigation menu",
+        "Back to roster",
+        "Add change item",
+        "Create reasoned draft revision"
+      ],
+      "inputs": [
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "sourceVersionId",
+          "id": "field-sourceVersionId-10"
+        },
+        {
+          "tag": "TEXTAREA",
+          "type": "textarea",
+          "name": "reason",
+          "id": "field-reason-11",
+          "placeholder": ""
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "holidayId_0",
+          "id": "field-holidayId_0-8"
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "changeType_0",
+          "id": "field-changeType_0-9"
+        },
+        {
+          "tag": "INPUT",
+          "type": "number",
+          "name": "employeeId_0",
+          "id": "field-employeeId_0-4",
+          "placeholder": ""
+        },
+        {
+          "tag": "SELECT",
+          "type": "select-one",
+          "name": "slotType_0",
+          "id": "field-slotType_0-5"
+        },
+        {
+          "tag": "INPUT",
+          "type": "number",
+          "name": "slotNumber_0",
+          "id": "field-slotNumber_0-6",
+          "placeholder": ""
+        }
+      ],
+      "tables": [
+        {
+          "headers": [
+            "Version",
+            "Status",
+            "Parent version",
+            "Row version"
+          ],
+          "rows": 1
+        }
+      ],
+      "badges": [
+        "Published"
+      ]
+    },
+    "rosterAssign": {
+      "url": "/roster/1/versions/1/assign",
+      "headings": [
+        "H1:Manual assignment unavailable"
+      ],
+      "buttons": [
+        "Toggle navigation",
+        "Jump ⌘K",
+        "Notifications",
+        "Mukesh User",
+        "Close navigation menu",
+        "Retry"
+      ],
+      "inputs": [],
+      "tables": [],
+      "badges": []
+    },
+    "rosterPublish": {
+      "url": "/roster/1/versions/1/publish",
+      "headings": [
+        "H1:Publish draft version · Holiday Support 245938"
+      ],
+      "buttons": [
+        "Toggle navigation",
+        "Jump ⌘K",
+        "Notifications",
+        "Mukesh User",
+        "Close navigation menu",
+        "Publish official roster",
+        "Return to draft"
+      ],
+      "inputs": [],
+      "tables": [],
+      "badges": [
+        "Published"
+      ]
+    }
+  },
+  "popovers": {
+    "quickJump": "NotificationsView all"
+  }
+}

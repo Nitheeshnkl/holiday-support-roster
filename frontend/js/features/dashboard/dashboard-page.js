@@ -65,7 +65,11 @@ export async function renderDashboardPage({ container, session, navigate, signal
       }),
   });
   const loadingBox = createSkeleton({ rows: 4, label: 'Loading permitted dashboard panels…' });
-  container.append(header, onboardingBanner, loadingBox, grid);
+  container.append(header);
+  if (onboardingBanner && typeof onboardingBanner !== 'string') {
+    container.append(onboardingBanner);
+  }
+  container.append(loadingBox, grid);
 
   const tasks = [];
 

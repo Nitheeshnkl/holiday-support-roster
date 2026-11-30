@@ -42,12 +42,15 @@ public class AvailabilityService {
     @Transactional(readOnly = true)
     public Page<AvailabilityRecord> list(Long requestedEmployeeId, LocalDate from, LocalDate to,
             int page, int size, Authentication actor) {
-        if (!authorization.hasPermission(actor, "AVAILABILITY.READ")) {
-            throw new AccessDeniedException("Availability read permission is required.");
-        }
         Long ownEmployeeId = authorization.ownEmployeeId(actor);
         Long employeeId = requestedEmployeeId == null ? ownEmployeeId : requestedEmployeeId;
         if (employeeId == null) throw new AccessDeniedException("Availability scope is not granted.");
+        boolean readingOwn = employeeId.equals(ownEmployeeId);
+        boolean canRead = authorization.hasPermission(actor, "AVAILABILITY.READ")
+                || (readingOwn && authorization.hasPermission(actor, "AVAILABILITY.MANAGE_OWN"));
+        if (!canRead) {
+            throw new AccessDeniedException("Availability read permission is required.");
+        }
         boolean teamScopeOnly = !employeeId.equals(ownEmployeeId)
                 && !authorization.isOrganizationScoped(actor);
         Set<Long> teamIds = Set.of();

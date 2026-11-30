@@ -811,7 +811,22 @@ export async function renderEmployeeFormPage({ container, params, navigate, sign
         value: existing?.employmentEndDate || '',
       }),
       createField({ name: 'rotationEligibleFrom', label: 'Rotation eligibility starts (optional; blank means ineligible)', type: 'date', value: existing?.rotationEligibleFrom || '' }),
-      createField({ name: 'rotationEligibleTo', label: 'Rotation eligibility ends (optional)', type: 'date', value: existing?.rotationEligibleTo || '' })
+      createField({ name: 'rotationEligibleTo', label: 'Rotation eligibility ends (optional)', type: 'date', value: existing?.rotationEligibleTo || '' }),
+      !isEdit
+        ? createField({
+            name: 'roleCode',
+            label: 'Primary role',
+            type: 'select',
+            required: true,
+            value: 'MEMBER',
+            options: [
+              { value: 'MEMBER', label: 'Member (regular support staff)' },
+              { value: 'TEAM_LEAD', label: 'Team Lead (team scope)' },
+              { value: 'MANAGER', label: 'Manager (org-wide replacement approval)' },
+              { value: 'ADMIN', label: 'Admin (organization administrator, duty-excluded)' },
+            ],
+          })
+        : null
     ),
     el(
       'div',
@@ -879,6 +894,7 @@ export async function renderEmployeeFormPage({ container, params, navigate, sign
         employmentEndDate: String(fd.get('employmentEndDate') || '') || null,
         rotationEligibleFrom: String(fd.get('rotationEligibleFrom') || '') || null,
         rotationEligibleTo: String(fd.get('rotationEligibleTo') || '') || null,
+        ...(!isEdit && fd.get('roleCode') ? { roleCode: String(fd.get('roleCode')) } : {}),
       };
 
       submitBtn.disabled = true;

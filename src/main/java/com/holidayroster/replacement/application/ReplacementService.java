@@ -523,10 +523,15 @@ public class ReplacementService {
             boolean withinEmployment = !employee.getEmploymentStartDate().isAfter(holidayDate)
                     && (employee.getEmploymentEndDate() == null
                     || !employee.getEmploymentEndDate().isBefore(holidayDate));
+            boolean adminExcluded = isAdminEmployee(employee.getId(), holidayDate);
             boolean eligible = withinEmployment && employee.isRotationEligibleOn(holidayDate)
+                    && !adminExcluded
                     && !employee.getId().equals(original.getEmployeeId());
             String exclusion = null;
-            if (!withinEmployment || !employee.isRotationEligibleOn(holidayDate)) {
+            if (adminExcluded) {
+                eligible = false;
+                exclusion = "Administrators are excluded from Primary and Standby duty.";
+            } else if (!withinEmployment || !employee.isRotationEligibleOn(holidayDate)) {
                 eligible = false;
                 exclusion = "Employee is not active and rotation-eligible on the holiday date.";
             } else if (employee.getId().equals(original.getEmployeeId())) {
@@ -704,7 +709,24 @@ public class ReplacementService {
         return employee.getStatus() == Employee.Status.ACTIVE
                 && !employee.getEmploymentStartDate().isAfter(date)
                 && (employee.getEmploymentEndDate() == null || !employee.getEmploymentEndDate().isBefore(date))
-                && employee.isRotationEligibleOn(date);
+                && employee.isRotationEligibleOn(date)
+                && !isAdminEmployee(employee.getId(), date);
+    }
+
+    private boolean isAdminEmployee(long employeeId, LocalDate date) {
+        if (jdbc == null) {
+            return false;
+        }
+        Integer count = jdbc.queryForObject("""
+                select count(*) from user_account ua
+                join user_role_assignment ura on ura.user_account_id = ua.id
+                join app_role r on r.id = ura.role_id
+                where ua.employee_id = ?
+                  and r.role_code = 'ADMIN'
+                  and ura.valid_from <= ?
+                  and (ura.valid_to is null or ura.valid_to >= ?)
+                """, Integer.class, employeeId, java.sql.Date.valueOf(date), java.sql.Date.valueOf(date));
+        return count != null && count > 0;
     }
 
     private boolean unavailable(Long employeeId, LocalDate date) {

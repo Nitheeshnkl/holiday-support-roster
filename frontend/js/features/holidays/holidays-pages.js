@@ -70,6 +70,141 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
     { signal }
   );
 
+  const bulkPanel = el('section', { className: 'panel stack', hidden: true });
+  let csvText = '';
+  let previewData = null;
+
+  const renderBulkPanel = () => {
+    clear(bulkPanel);
+    const fileInput = el('input', {
+      type: 'file',
+      accept: '.csv,text/csv',
+      className: 'input',
+      id: 'bulk-holiday-csv-input',
+    });
+    const dupSelect = el(
+      'select',
+      { className: 'select', id: 'bulk-duplicate-mode' },
+      el('option', { value: 'SKIP' }, 'Skip duplicate dates (recommended)'),
+      el('option', { value: 'UPDATE_EXISTING' }, 'Update existing pre-publication holidays')
+    );
+    const previewBtn = el('button', { type: 'button', className: 'btn btn-secondary', disabled: !csvText }, 'Preview CSV');
+    const commitBtn = el('button', { type: 'button', className: 'btn btn-primary', disabled: !previewData }, 'Confirm & import');
+    const previewHost = el('div', { className: 'stack-sm' });
+
+    fileInput.addEventListener(
+      'change',
+      async () => {
+        const f = fileInput.files?.[0];
+        if (!f) return;
+        csvText = await f.text();
+        previewData = null;
+        previewBtn.disabled = !csvText.trim();
+        commitBtn.disabled = true;
+        clear(previewHost);
+      },
+      { signal }
+    );
+
+    previewBtn.addEventListener(
+      'click',
+      async () => {
+        if (!csvText.trim()) return;
+        clear(previewHost);
+        previewBtn.disabled = true;
+        try {
+          previewData = await holidaysApi.previewHolidayImport(csvText);
+          commitBtn.disabled = false;
+          previewHost.appendChild(
+            createAlert({
+              variant: previewData.invalidCount > 0 ? 'warning' : 'info',
+              title: `Preview: ${previewData.totalRows} row(s)`,
+              message: `Valid: ${previewData.validCount} · Duplicates: ${previewData.duplicateCount} · Invalid: ${previewData.invalidCount}`,
+            })
+          );
+          previewHost.appendChild(
+            createDataTable({
+              caption: 'Bulk holiday import preview',
+              columns: [
+                { key: 'rowNumber', label: 'Row' },
+                { key: 'holidayName', label: 'Holiday' },
+                { key: 'holidayDateRaw', label: 'Date' },
+                { key: 'primaryRequired', label: 'Primary' },
+                { key: 'standbyRequired', label: 'Standby' },
+                { key: 'validationStatus', label: 'Validation', render: (r) => createStatusBadge(r.validationStatus) },
+                { key: 'message', label: 'Details' },
+              ],
+              rows: previewData.rows || [],
+            })
+          );
+        } catch (err) {
+          previewHost.appendChild(createAlert({ variant: 'error', title: 'Preview failed', message: err.message, correlationId: err.correlationId }));
+        } finally {
+          previewBtn.disabled = false;
+        }
+      },
+      { signal }
+    );
+
+    commitBtn.addEventListener(
+      'click',
+      async () => {
+        if (!csvText.trim()) return;
+        commitBtn.disabled = true;
+        try {
+          const result = await holidaysApi.commitHolidayImport(csvText, dupSelect.value);
+          clear(previewHost);
+          previewHost.appendChild(
+            createAlert({
+              variant: result.failedCount > 0 ? 'warning' : 'success',
+              title: 'Bulk import complete',
+              message: `Created: ${result.createdCount} · Updated: ${result.updatedCount} · Skipped: ${result.skippedCount} · Failed: ${result.failedCount}`,
+            })
+          );
+          if (result.errorReportCsv) {
+            const errBtn = el('button', { type: 'button', className: 'btn btn-secondary btn-sm' }, 'Download error report CSV');
+            errBtn.addEventListener('click', () => {
+              const blob = new Blob([result.errorReportCsv], { type: 'text/csv;charset=utf-8' });
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = 'holiday_import_errors.csv';
+              a.click();
+            }, { signal });
+            previewHost.appendChild(errBtn);
+          }
+          showToast(`Imported ${result.createdCount} holiday(s).`, { variant: 'success' });
+          await load();
+        } catch (err) {
+          previewHost.appendChild(createAlert({ variant: 'error', title: 'Import failed', message: err.message, correlationId: err.correlationId }));
+          commitBtn.disabled = false;
+        }
+      },
+      { signal }
+    );
+
+    bulkPanel.append(
+      el('h2', {}, 'Bulk import office holidays (CSV)'),
+      el('p', { className: 'muted' }, 'Download the CSV template, upload your holiday file, preview validation results, and confirm to save.'),
+      el(
+        'div',
+        { className: 'cluster' },
+        el('a', { href: '/api/v1/holidays/import-template', className: 'btn btn-secondary btn-sm', download: 'holiday_import_template.csv' }, 'Download CSV template'),
+        fileInput,
+        dupSelect,
+        previewBtn,
+        commitBtn
+      ),
+      previewHost
+    );
+  };
+
+  if (canManage) renderBulkPanel();
+
+  const toggleBulkBtn = el('button', { type: 'button', className: 'btn btn-secondary' }, 'Bulk import CSV');
+  toggleBulkBtn.addEventListener('click', () => {
+    bulkPanel.hidden = !bulkPanel.hidden;
+  }, { signal });
+
   container.append(
     el(
       'div',
@@ -84,6 +219,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
         ? el(
             'div',
             { className: 'page-header__actions' },
+            toggleBulkBtn,
             el(
               'a',
               {
@@ -99,6 +235,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
           )
         : null
     ),
+    canManage ? bulkPanel : null,
     el('search', {}, filterForm),
     el('div', { className: 'tablist', role: 'tablist', 'aria-label': 'Holiday view mode' }, listBtn, calBtn),
     listHost
@@ -286,27 +423,20 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
   if (!isNew) {
     host.appendChild(createSkeleton({ rows: 4, label: 'Loading holiday…' }));
     try {
-      const list = await holidaysApi.listHolidays({ page: 0, pageSize: 100, signal });
+      existing = await holidaysApi.getHoliday(params.holidayId, { signal });
       if (signal?.aborted) return;
-      existing = (list?.items || []).find((h) => String(h.id) === String(params.holidayId));
       clear(host);
-      if (!existing) {
-        host.append(
-          el('h1', { id: 'main-heading', tabindex: '-1' }, 'Holiday unavailable'),
-          createAlert({
-            variant: 'warning',
-            title: 'Holiday not found in current page',
-            message: 'The holiday could not be located or is not visible.',
-          })
-        );
-        return;
-      }
     } catch (err) {
       if (isAbortError(err)) return;
       clear(host);
       host.append(
         el('h1', { id: 'main-heading', tabindex: '-1' }, 'Holiday unavailable'),
-        createAlert({ variant: 'error', title: 'Load failed', message: err.message, correlationId: err.correlationId })
+        createAlert({
+          variant: err.status === 404 ? 'warning' : 'error',
+          title: err.status === 404 ? 'Holiday not found' : 'Load failed',
+          message: err.message || 'The requested holiday could not be loaded.',
+          correlationId: err.correlationId,
+        })
       );
       return;
     }
@@ -383,6 +513,19 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
         type: 'date',
         value: existing?.holidayDate || '',
         required: true,
+      }),
+      createField({
+        name: 'category',
+        label: 'Category (optional)',
+        value: existing?.category || '',
+        maxlength: 60,
+        placeholder: 'e.g. PUBLIC, COMPANY',
+      }),
+      createField({
+        name: 'description',
+        label: 'Description (optional)',
+        value: existing?.description || '',
+        maxlength: 500,
       })
     ),
     el(
@@ -485,6 +628,8 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
       const payload = {
         name: String(fd.get('name') || '').trim(),
         holidayDate: String(fd.get('holidayDate') || ''),
+        category: String(fd.get('category') || '').trim() || null,
+        description: String(fd.get('description') || '').trim() || null,
         primaryCount: Number(fd.get('primaryCount')),
         standbyCount: Number(fd.get('standbyCount')),
         dutyWindowStart: fromDateTimeLocalValue(fd.get('dutyWindowStart')),

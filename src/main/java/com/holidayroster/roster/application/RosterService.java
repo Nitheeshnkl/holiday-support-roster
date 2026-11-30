@@ -112,6 +112,12 @@ public class RosterService {
     @Transactional
     public RosterPeriod createPeriod(String code, String name, LocalDate start, LocalDate end,
                                      Authentication actor) {
+        return createPeriod(code, name, start, end, null, false, actor);
+    }
+
+    @Transactional
+    public RosterPeriod createPeriod(String code, String name, LocalDate start, LocalDate end,
+                                     List<Long> holidayIds, boolean requireHolidays, Authentication actor) {
         requireOrganizationPermission(actor, "ROSTER.GENERATE");
         if (periods.existsByPeriodCodeIgnoreCase(code == null ? "" : code)) {
             throw new OrganizationService.OrganizationValidationException("A roster period with this code already exists.");
@@ -127,10 +133,93 @@ public class RosterService {
         } catch (IllegalArgumentException ex) {
             throw new OrganizationService.OrganizationValidationException(ex.getMessage());
         }
+        List<Holiday> toAssociate = resolveHolidaysForPeriod(period, holidayIds, requireHolidays);
+        savePeriodHolidayAssociations(period.getId(), toAssociate, now);
         appendAudit(actor, "ROSTER_PERIOD_CREATED", "ROSTER_PERIOD", period.getId(), null,
-                "periodCode=" + period.getPeriodCode());
+                "periodCode=" + period.getPeriodCode() + ";holidayCount=" + toAssociate.size());
         return period;
     }
+
+    @Transactional(readOnly = true)
+    public PeriodDetail getPeriodDetail(long periodId, Authentication actor) {
+        requireRosterRead(actor);
+        RosterPeriod period = periods.findById(periodId)
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Roster period not found."));
+        List<Holiday> associated = loadAssociatedActiveHolidays(period);
+        return new PeriodDetail(period, associated);
+    }
+
+    @Transactional
+    public List<Holiday> updatePeriodHolidays(long periodId, List<Long> holidayIds, Authentication actor) {
+        requireOrganizationPermission(actor, "ROSTER.GENERATE");
+        RosterPeriod period = periods.findByIdForUpdate(periodId)
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Roster period not found."));
+        if (period.getStatus() == RosterPeriod.Status.PUBLISHED || period.getStatus() == RosterPeriod.Status.CLOSED) {
+            throw new OrganizationService.InvalidOrganizationState(
+                    "Holidays cannot be changed on a published or closed period; create a roster revision instead.");
+        }
+        List<Holiday> resolved = resolveHolidaysForPeriod(period, holidayIds, true);
+        if (jdbc != null) {
+            jdbc.update("delete from roster_period_holiday where roster_period_id = ?", periodId);
+        }
+        savePeriodHolidayAssociations(periodId, resolved, clock.instant());
+        appendAudit(actor, "ROSTER_PERIOD_HOLIDAYS_UPDATED", "ROSTER_PERIOD", periodId, null,
+                "holidayCount=" + resolved.size());
+        return resolved;
+    }
+
+    private List<Holiday> resolveHolidaysForPeriod(RosterPeriod period, List<Long> holidayIds, boolean requireHolidays) {
+        if (holidayIds != null && !holidayIds.isEmpty()) {
+            List<Holiday> found = holidays.findByIdInAndStatusOrderByHolidayDateAsc(
+                    holidayIds.stream().distinct().toList(), Holiday.Status.ACTIVE);
+            if (found.size() != holidayIds.stream().distinct().count()) {
+                throw new OrganizationService.OrganizationValidationException(
+                        "One or more selected holidays were not found or are not ACTIVE.");
+            }
+            for (Holiday h : found) {
+                if (h.getHolidayDate().isBefore(period.getStartDate()) || h.getHolidayDate().isAfter(period.getEndDate())) {
+                    throw new OrganizationService.OrganizationValidationException(
+                            "Holiday '" + h.getName() + "' (" + h.getHolidayDate() + ") is outside the roster period dates.");
+                }
+            }
+            return found;
+        }
+        if (requireHolidays) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "Select at least one active holiday within the roster period.");
+        }
+        return holidays.findByStatusAndHolidayDateBetweenOrderByHolidayDateAsc(
+                Holiday.Status.ACTIVE, period.getStartDate(), period.getEndDate());
+    }
+
+    private void savePeriodHolidayAssociations(long periodId, List<Holiday> toAssociate, Instant now) {
+        if (jdbc == null || toAssociate.isEmpty()) return;
+        LocalDateTime utcNow = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+        for (Holiday h : toAssociate) {
+            jdbc.update("""
+                    insert ignore into roster_period_holiday (roster_period_id, holiday_id, created_at_utc)
+                    values (?, ?, ?)
+                    """, periodId, h.getId(), utcNow);
+        }
+    }
+
+    private List<Holiday> loadAssociatedActiveHolidays(RosterPeriod period) {
+        if (jdbc != null) {
+            List<Long> ids = jdbc.queryForList("""
+                    select rph.holiday_id from roster_period_holiday rph
+                    join holiday h on h.id = rph.holiday_id
+                    where rph.roster_period_id = ? and h.status = 'ACTIVE'
+                    order by h.holiday_date asc
+                    """, Long.class, period.getId());
+            if (!ids.isEmpty()) {
+                return holidays.findByIdInAndStatusOrderByHolidayDateAsc(ids, Holiday.Status.ACTIVE);
+            }
+        }
+        return holidays.findByStatusAndHolidayDateBetweenOrderByHolidayDateAsc(
+                Holiday.Status.ACTIVE, period.getStartDate(), period.getEndDate());
+    }
+
+    public record PeriodDetail(RosterPeriod period, List<Holiday> holidays) { }
 
     @Transactional
     public RosterVersion createRevision(long sourceVersionId, String ifMatch, String idempotencyKey,
@@ -422,10 +511,10 @@ public class RosterService {
             throw new OrganizationService.InvalidOrganizationState("A closed period cannot be generated without a roster revision.");
         }
         UserAccount actorAccount = accountFor(actor);
-        List<Holiday> selectedHolidays = holidays.findByStatusAndHolidayDateBetweenOrderByHolidayDateAsc(
-                Holiday.Status.ACTIVE, period.getStartDate(), period.getEndDate());
+        List<Holiday> selectedHolidays = loadAssociatedActiveHolidays(period);
         if (selectedHolidays.isEmpty()) {
-            throw new OrganizationService.OrganizationValidationException("The roster period contains no active holidays.");
+            throw new OrganizationService.OrganizationValidationException(
+                    "This roster period has no active holidays. Add or select holidays within this period, then try generating again.");
         }
 
         Instant now = clock.instant();
@@ -991,7 +1080,7 @@ public class RosterService {
                 && (employee.getEmploymentEndDate() == null || !employee.getEmploymentEndDate().isBefore(period.getStartDate()));
     }
 
-    private static boolean eligible(Employee employee, LocalDate date) {
+    private boolean eligible(Employee employee, LocalDate date) {
         try {
             validateEligibility(employee, date);
             return true;
@@ -1000,13 +1089,32 @@ public class RosterService {
         }
     }
 
-    private static void validateEligibility(Employee employee, LocalDate date) {
+    private void validateEligibility(Employee employee, LocalDate date) {
         if (employee.getStatus() != Employee.Status.ACTIVE
                 || employee.getEmploymentStartDate().isAfter(date)
                 || (employee.getEmploymentEndDate() != null && employee.getEmploymentEndDate().isBefore(date))
                 || !employee.isRotationEligibleOn(date)) {
             throw new OrganizationService.OrganizationValidationException("Assigned employee is not active and rotation-eligible on the holiday date.");
         }
+        if (isAdminEmployee(employee.getId(), date)) {
+            throw new OrganizationService.OrganizationValidationException("Administrators are excluded from Primary and Standby duty assignments.");
+        }
+    }
+
+    private boolean isAdminEmployee(long employeeId, LocalDate date) {
+        if (jdbc == null) {
+            return false;
+        }
+        Integer count = jdbc.queryForObject("""
+                select count(*) from user_account ua
+                join user_role_assignment ura on ura.user_account_id = ua.id
+                join app_role r on r.id = ura.role_id
+                where ua.employee_id = ?
+                  and r.role_code = 'ADMIN'
+                  and ura.valid_from <= ?
+                  and (ura.valid_to is null or ura.valid_to >= ?)
+                """, Integer.class, employeeId, Date.valueOf(date), Date.valueOf(date));
+        return count != null && count > 0;
     }
 
     private UserAccount accountFor(Authentication actor) {

@@ -113,9 +113,21 @@ public class OrganizationService {
     public Employee createEmployee(String code, String firstName, String lastName, String email,
             LocalDate employmentStart, LocalDate employmentEnd, LocalDate eligibleFrom,
             LocalDate eligibleTo, Authentication caller) {
+        return createEmployee(code, firstName, lastName, email, employmentStart, employmentEnd,
+                eligibleFrom, eligibleTo, "MEMBER", caller);
+    }
+
+    @Transactional
+    public Employee createEmployee(String code, String firstName, String lastName, String email,
+            LocalDate employmentStart, LocalDate employmentEnd, LocalDate eligibleFrom,
+            LocalDate eligibleTo, String roleCode, Authentication caller) {
         requireOrg(caller, "ORG.USER.MANAGE", true);
         if (employees.existsByEmployeeCodeIgnoreCase(code.trim())) throw conflict("Employee code already exists.");
         if (employees.existsByWorkEmailIgnoreCase(email.trim())) throw conflict("Work email already exists.");
+        String resolvedRole = (roleCode == null || roleCode.isBlank()) ? "MEMBER" : roleCode.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("ADMIN", "MANAGER", "TEAM_LEAD", "MEMBER").contains(resolvedRole)) {
+            throw validation("Role must be one of ADMIN, MANAGER, TEAM_LEAD, or MEMBER.");
+        }
         Employee candidate;
         try {
             candidate = new Employee(code, firstName, lastName, email, employmentStart,
@@ -135,23 +147,25 @@ public class OrganizationService {
                         (user_account_id, role_id, valid_from, valid_to,
                          assigned_by_user_account_id, reason, created_at_utc)
                     select :accountId, r.id, :validFrom, :validTo, :actorId,
-                           'Default employee role', :createdAt
-                    from app_role r where r.role_code = 'MEMBER'
+                           :reason, :createdAt
+                    from app_role r where r.role_code = :roleCode
                     """).setParameter("accountId", accounts.findByEmployeeId(saved.getId())
                             .orElseThrow(() -> new IllegalStateException(
                                     "The employee account was not persisted.")).getId())
                     .setParameter("validFrom", employmentStart)
                     .setParameter("validTo", employmentEnd)
                     .setParameter("actorId", actorId(caller))
+                    .setParameter("reason", "Initial employee role: " + resolvedRole)
                     .setParameter("createdAt", LocalDateTime.ofInstant(now(), ZoneOffset.UTC))
+                    .setParameter("roleCode", resolvedRole)
                     .executeUpdate();
             if (roleInserted != 1) {
                 throw new IllegalStateException(
-                        "The default MEMBER role is missing from the role catalogue.");
+                        "The role " + resolvedRole + " is missing from the role catalogue.");
             }
         }
         audit("EMPLOYEE_CREATED", "EMPLOYEE", saved.getId(), null,
-                "employeeCode=" + saved.getEmployeeCode(), caller);
+                "employeeCode=" + saved.getEmployeeCode() + ";role=" + resolvedRole, caller);
         return saved;
     }
 
@@ -323,7 +337,7 @@ public class OrganizationService {
                 """).setParameter("roleId", roleId).getResultList();
         if (roleRows.isEmpty()) throw notFound("Role not found.");
         Object[] roleRow = roleRows.getFirst();
-        Number overlapping = (Number) entityManager.createNativeQuery("""
+        Number sameRoleOverlapping = (Number) entityManager.createNativeQuery("""
                 select count(*) from user_role_assignment
                 where user_account_id = :accountId and role_id = :roleId
                 and (:effectiveTo is null or valid_from <= :effectiveTo)
@@ -333,9 +347,33 @@ public class OrganizationService {
                 .setParameter("effectiveTo", effectiveTo)
                 .setParameter("effectiveFrom", effectiveFrom)
                 .getSingleResult();
-        if (overlapping != null && overlapping.intValue() > 0) {
+        if (sameRoleOverlapping != null && sameRoleOverlapping.intValue() > 0) {
             throw validation("Role assignment overlaps an existing assignment.");
         }
+        // Enforce strictly one primary role per account: close or replace any other overlapping role assignment.
+        entityManager.createNativeQuery("""
+                update user_role_assignment
+                set valid_to = :priorEnd
+                where user_account_id = :accountId
+                  and role_id <> :roleId
+                  and valid_from < :effectiveFrom
+                  and (valid_to is null or valid_to >= :effectiveFrom)
+                """).setParameter("priorEnd", effectiveFrom.minusDays(1))
+                .setParameter("accountId", account.getId())
+                .setParameter("roleId", roleId)
+                .setParameter("effectiveFrom", effectiveFrom)
+                .executeUpdate();
+        entityManager.createNativeQuery("""
+                delete from user_role_assignment
+                where user_account_id = :accountId
+                  and role_id <> :roleId
+                  and valid_from >= :effectiveFrom
+                  and (:effectiveTo is null or valid_from <= :effectiveTo)
+                """).setParameter("accountId", account.getId())
+                .setParameter("roleId", roleId)
+                .setParameter("effectiveFrom", effectiveFrom)
+                .setParameter("effectiveTo", effectiveTo)
+                .executeUpdate();
         Long actorId = actorId(caller);
         entityManager.createNativeQuery("""
                 insert into user_role_assignment

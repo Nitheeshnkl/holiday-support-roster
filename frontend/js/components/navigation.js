@@ -1,5 +1,5 @@
 import { el, svgIcon } from '../utils/dom.js';
-import { hasAnyPermission, hasPermission, hasScope } from '../state/session-store.js';
+import { hasAnyPermission, hasPermission, hasRole, hasScope } from '../state/session-store.js';
 
 export function getNavigationSections(user) {
   if (!user) return [];
@@ -26,7 +26,7 @@ export function getNavigationSections(user) {
     ])
   ) {
     workspace.push({
-      label: 'My availability',
+      label: hasRole('ADMIN') ? 'Availability' : 'My availability',
       path: '/availability',
       matchPrefix: '/availability',
       icon: 'clock',
@@ -62,9 +62,17 @@ export function getNavigationSections(user) {
       tourKey: 'nav-replacements',
     });
   }
-  if (hasAnyPermission(['ROSTER.READ', 'STANDBY.ACTIVATE'])) {
+  if (hasPermission('STANDBY.ACTIVATE')) {
     scheduling.push({
-      label: 'Backup & Standby',
+      label: 'Standby & Activation',
+      path: '/standby',
+      matchPrefix: '/standby',
+      icon: 'shield',
+      tourKey: 'nav-standby',
+    });
+  } else if (hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER'))) {
+    scheduling.push({
+      label: 'Standby Overview',
       path: '/standby',
       matchPrefix: '/standby',
       icon: 'shield',

@@ -1,0 +1,3146 @@
+{
+  "publicPages": {
+    "login": {
+      "url": "/login",
+      "title": "Sign in | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Sign in"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Show",
+          "ariaLabel": "Show password",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Sign in",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Forgot password?",
+          "href": "/forgot-password"
+        },
+        {
+          "text": "Activate invited account",
+          "href": "/activate"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "name": "username",
+              "id": "field-username-1",
+              "label": "Username or work email *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "password",
+              "name": "password",
+              "id": "field-password-2",
+              "label": "Password *",
+              "placeholder": "",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "forgotPassword": {
+      "url": "/forgot-password",
+      "title": "Forgot password | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Request password reset"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Send reset request",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Back to sign in",
+          "href": "/login"
+        },
+        {
+          "text": "I have a reset token",
+          "href": "/reset-password"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "email",
+              "name": "email",
+              "id": "field-email-1",
+              "label": "Work email address *",
+              "placeholder": "",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    }
+  },
+  "shell": {
+    "navItems": [
+      {
+        "text": "Roster",
+        "href": "/"
+      },
+      {
+        "text": "Overview",
+        "href": "/"
+      },
+      {
+        "text": "Schedule Calendar",
+        "href": "/calendar"
+      },
+      {
+        "text": "My availability",
+        "href": "/availability"
+      },
+      {
+        "text": "Schedules",
+        "href": "/roster"
+      },
+      {
+        "text": "Holidays",
+        "href": "/holidays"
+      },
+      {
+        "text": "Requests",
+        "href": "/replacements"
+      },
+      {
+        "text": "Backup & Standby",
+        "href": "/standby"
+      },
+      {
+        "text": "Shift Notes",
+        "href": "/handover"
+      },
+      {
+        "text": "Audit Log",
+        "href": "/audit"
+      },
+      {
+        "text": "Help Centre",
+        "href": "/help"
+      }
+    ],
+    "navSections": [],
+    "headerButtons": [
+      {
+        "text": "",
+        "ariaLabel": "Toggle navigation",
+        "title": ""
+      },
+      {
+        "text": "Holiday Support Roster",
+        "ariaLabel": "",
+        "title": ""
+      },
+      {
+        "text": "Jump ⌘K",
+        "ariaLabel": "Quick jump (Ctrl+K)",
+        "title": ""
+      },
+      {
+        "text": "Notifications",
+        "ariaLabel": "Notifications",
+        "title": ""
+      },
+      {
+        "text": "",
+        "ariaLabel": "Close notifications preview",
+        "title": ""
+      },
+      {
+        "text": "View all",
+        "ariaLabel": "",
+        "title": ""
+      },
+      {
+        "text": "Mukesh User",
+        "ariaLabel": "Account menu for Mukesh User",
+        "title": ""
+      },
+      {
+        "text": "",
+        "ariaLabel": "Close account menu",
+        "title": ""
+      },
+      {
+        "text": "Account & Security",
+        "ariaLabel": "",
+        "title": ""
+      },
+      {
+        "text": "Help Centre",
+        "ariaLabel": "",
+        "title": ""
+      },
+      {
+        "text": "Sign out",
+        "ariaLabel": "",
+        "title": ""
+      }
+    ]
+  },
+  "pages": {
+    "dashboard": {
+      "url": "/",
+      "title": "Overview | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Overview"
+        },
+        {
+          "tag": "H2",
+          "text": "Upcoming holidays"
+        },
+        {
+          "tag": "H2",
+          "text": "Roster periods"
+        },
+        {
+          "tag": "H2",
+          "text": "Pending replacement requests"
+        },
+        {
+          "tag": "H2",
+          "text": "Recent notifications"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Refresh",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        }
+      ],
+      "links": [
+        {
+          "text": "View calendar",
+          "href": "/holidays"
+        },
+        {
+          "text": "Open rosters",
+          "href": "/roster"
+        },
+        {
+          "text": "Holiday Support 245938 (RP_245938)",
+          "href": "/roster/1"
+        },
+        {
+          "text": "Support Period 693590 (RP_693590)",
+          "href": "/roster/2"
+        },
+        {
+          "text": "Support Period 716669 (RP_716669)",
+          "href": "/roster/3"
+        },
+        {
+          "text": "Support Period 810595 (RP_810595)",
+          "href": "/roster/4"
+        },
+        {
+          "text": "Support Period 072446 (RP_072446)",
+          "href": "/roster/5"
+        },
+        {
+          "text": "View requests",
+          "href": "/replacements"
+        },
+        {
+          "text": "View all",
+          "href": "/notifications"
+        }
+      ],
+      "forms": [],
+      "tables": [],
+      "badges": [
+        "Published"
+      ],
+      "emptyStates": []
+    },
+    "calendar": {
+      "url": "/calendar",
+      "title": "Schedule Calendar | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Schedule Calendar"
+        },
+        {
+          "tag": "H2",
+          "text": "December 2026"
+        }
+      ],
+      "tabs": [
+        "Month",
+        "Week",
+        "Day",
+        "Agenda",
+        "Team Grid"
+      ],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Set availability",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage schedule",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary btn-sm"
+        },
+        {
+          "text": "Previous period",
+          "ariaLabel": "Previous period",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Today",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Next period",
+          "ariaLabel": "Next period",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Month",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-view-tab"
+        },
+        {
+          "text": "Week",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-view-tab"
+        },
+        {
+          "text": "Day",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-view-tab"
+        },
+        {
+          "text": "Agenda",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-view-tab"
+        },
+        {
+          "text": "Team Grid",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-view-tab"
+        },
+        {
+          "text": "Alyx Vance",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--primary"
+        },
+        {
+          "text": "Gordon Freeman",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--standby"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        },
+        {
+          "text": "Available (#1)",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "cal-pill cal-pill--unavail"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Set availability",
+          "href": "/availability"
+        },
+        {
+          "text": "Manage schedule",
+          "href": "/roster/1"
+        }
+      ],
+      "forms": [],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "availability": {
+      "url": "/availability",
+      "title": "My availability | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "My availability"
+        },
+        {
+          "tag": "H2",
+          "text": "Submit availability or unavailability"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Report published assignment unavailability",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Submit availability",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Filter",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Manage",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Previous",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": true,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Next",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": true,
+          "classes": "btn btn-secondary btn-sm"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Report published assignment unavailability",
+          "href": "/replacements/new"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/3"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/6"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/9"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/12"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/15"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/18"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/21"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/24"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/27"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/30"
+        },
+        {
+          "text": "Manage",
+          "href": "/availability/33"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "name": "availabilityType",
+              "id": "field-availabilityType-4",
+              "label": "Declaration type *",
+              "placeholder": "",
+              "required": true,
+              "options": [
+                {
+                  "value": "UNAVAILABLE",
+                  "text": "Unavailable"
+                },
+                {
+                  "value": "AVAILABLE",
+                  "text": "Available"
+                }
+              ]
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "name": "reasonCode",
+              "id": "field-reasonCode-5",
+              "label": "Reason code (optional)",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "startDate",
+              "id": "field-startDate-6",
+              "label": "Start date *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "endDate",
+              "id": "field-endDate-7",
+              "label": "End date *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "TEXTAREA",
+              "type": "textarea",
+              "name": "note",
+              "id": "field-note-8",
+              "label": "Note (optional)",
+              "placeholder": "",
+              "required": false
+            }
+          ]
+        },
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "employeeId",
+              "id": "field-employeeId-1",
+              "label": "Employee ID (optional)",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "fromDate",
+              "id": "field-fromDate-2",
+              "label": "From date",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "toDate",
+              "id": "field-toDate-3",
+              "label": "To date",
+              "placeholder": "",
+              "required": false
+            }
+          ]
+        }
+      ],
+      "tables": [
+        {
+          "headers": [
+            "Declaration",
+            "Date range",
+            "Employee ID",
+            "Reason code",
+            "Note",
+            "Record state",
+            "Actions"
+          ],
+          "rowCount": 11,
+          "sampleBadges": [
+            "Available",
+            "Active"
+          ]
+        }
+      ],
+      "badges": [
+        "Available",
+        "Active"
+      ],
+      "emptyStates": []
+    },
+    "holidays": {
+      "url": "/holidays",
+      "title": "Holidays | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Holidays"
+        },
+        {
+          "tag": "H2",
+          "text": "No holidays in this date range"
+        }
+      ],
+      "tabs": [
+        "List view",
+        "Month schedule"
+      ],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Configure holiday",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Filter",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "List view",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "tab-btn"
+        },
+        {
+          "text": "Month schedule",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "tab-btn"
+        },
+        {
+          "text": "Configure holiday",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Configure holiday",
+          "href": "/holidays/new"
+        },
+        {
+          "text": "Configure holiday",
+          "href": "/holidays/new"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "fromDate",
+              "id": "field-fromDate-1",
+              "label": "From date",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "toDate",
+              "id": "field-toDate-2",
+              "label": "To date",
+              "placeholder": "",
+              "required": false
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": [
+        "No holidays in this date range Configure a holiday with explicit Primary (>=1) and Standby (>=0) counts before generating a roster. Configure holiday",
+        "",
+        "Configure holiday"
+      ]
+    },
+    "holidaysNew": {
+      "url": "/holidays/new",
+      "title": "Add holiday | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Configure new holiday"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Create holiday",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Back to holidays",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Holidays",
+          "href": "/holidays"
+        },
+        {
+          "text": "Back to holidays",
+          "href": "/holidays"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "name": "name",
+              "id": "field-name-1",
+              "label": "Holiday name *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "holidayDate",
+              "id": "field-holidayDate-2",
+              "label": "Holiday date *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "primaryCount",
+              "id": "field-primaryCount-3",
+              "label": "Primary count *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "standbyCount",
+              "id": "field-standbyCount-4",
+              "label": "Standby count *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "datetime-local",
+              "name": "dutyWindowStart",
+              "id": "field-dutyWindowStart-5",
+              "label": "Duty window start (UTC)",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "INPUT",
+              "type": "datetime-local",
+              "name": "dutyWindowEnd",
+              "id": "field-dutyWindowEnd-6",
+              "label": "Duty window end (UTC)",
+              "placeholder": "",
+              "required": false
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "employees": {
+      "url": "/employees",
+      "title": "Access denied | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Access denied"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Return to Overview",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Return to Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "employeesNew": {
+      "url": "/employees/new",
+      "title": "Access denied | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Access denied"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Return to Overview",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Return to Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "teams": {
+      "url": "/teams",
+      "title": "Access denied | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Access denied"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Return to Overview",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Return to Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "authorityGrants": {
+      "url": "/authority/grants",
+      "title": "Access denied | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Access denied"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Return to Overview",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Return to Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "roster": {
+      "url": "/roster",
+      "title": "Schedules | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Roster periods"
+        },
+        {
+          "tag": "H2",
+          "text": "Create roster period"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Create roster period",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Open roster",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Generate",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Previous",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": true,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Next",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": true,
+          "classes": "btn btn-secondary btn-sm"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Holiday Support 245938 (RP_245938)",
+          "href": "/roster/1"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/1"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/1/generate"
+        },
+        {
+          "text": "Support Period 693590 (RP_693590)",
+          "href": "/roster/2"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/2"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/2/generate"
+        },
+        {
+          "text": "Support Period 716669 (RP_716669)",
+          "href": "/roster/3"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/3"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/3/generate"
+        },
+        {
+          "text": "Support Period 810595 (RP_810595)",
+          "href": "/roster/4"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/4"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/4/generate"
+        },
+        {
+          "text": "Support Period 072446 (RP_072446)",
+          "href": "/roster/5"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/5"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/5/generate"
+        },
+        {
+          "text": "Support Period 142686 (RP_142686)",
+          "href": "/roster/6"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/6"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/6/generate"
+        },
+        {
+          "text": "Support Period 319208 (RP_319208)",
+          "href": "/roster/7"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/7"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/7/generate"
+        },
+        {
+          "text": "Support Period 365383 (RP_365383)",
+          "href": "/roster/8"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/8"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/8/generate"
+        },
+        {
+          "text": "Support Period 396355 (RP_396355)",
+          "href": "/roster/9"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/9"
+        },
+        {
+          "text": "Generate",
+          "href": "/roster/9/generate"
+        },
+        {
+          "text": "Support Period 387139 (RP_387139)",
+          "href": "/roster/10"
+        },
+        {
+          "text": "Open roster",
+          "href": "/roster/10"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "name": "periodCode",
+              "id": "field-periodCode-1",
+              "label": "Period code *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "name": "periodName",
+              "id": "field-periodName-2",
+              "label": "Period name *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "startDate",
+              "id": "field-startDate-3",
+              "label": "Start date *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "endDate",
+              "id": "field-endDate-4",
+              "label": "End date *",
+              "placeholder": "",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "tables": [
+        {
+          "headers": [
+            "Period",
+            "Date range",
+            "Period status",
+            "Actions"
+          ],
+          "rowCount": 11,
+          "sampleBadges": [
+            "Published",
+            "Open"
+          ]
+        }
+      ],
+      "badges": [
+        "Published",
+        "Open"
+      ],
+      "emptyStates": []
+    },
+    "replacements": {
+      "url": "/replacements",
+      "title": "Requests | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Replacement requests"
+        },
+        {
+          "tag": "H2",
+          "text": "No replacement requests in this scope"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Report unavailability",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Filter",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Report unavailability",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Report unavailability",
+          "href": "/replacements/new"
+        },
+        {
+          "text": "Report unavailability",
+          "href": "/replacements/new"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "name": "status",
+              "id": "field-status-1",
+              "label": "Request status",
+              "placeholder": "",
+              "required": false,
+              "options": [
+                {
+                  "value": "",
+                  "text": "All statuses"
+                },
+                {
+                  "value": "SUBMITTED",
+                  "text": "Submitted"
+                },
+                {
+                  "value": "AWAITING_MANAGER_DECISION",
+                  "text": "Awaiting Manager decision"
+                },
+                {
+                  "value": "APPROVED",
+                  "text": "Approved"
+                },
+                {
+                  "value": "REJECTED",
+                  "text": "Rejected"
+                },
+                {
+                  "value": "UNRESOLVED_STAFFING_GAP",
+                  "text": "Unresolved staffing gap"
+                },
+                {
+                  "value": "CANCELLED",
+                  "text": "Cancelled"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": [
+        "No replacement requests in this scope Requests appear here when an employee reports unavailability against a published assignment. Report unavailability",
+        "",
+        "Report unavailability"
+      ]
+    },
+    "replacementsNew": {
+      "url": "/replacements/new",
+      "title": "Report unavailability | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Report unavailability / request replacement"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Submit unavailability request",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Cancel",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Requests",
+          "href": "/replacements"
+        },
+        {
+          "text": "Cancel",
+          "href": "/replacements"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "originalAssignmentId",
+              "id": "field-originalAssignmentId-1",
+              "label": "Published assignment ID *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "TEXTAREA",
+              "type": "textarea",
+              "name": "reason",
+              "id": "field-reason-2",
+              "label": "Reason for unavailability *",
+              "placeholder": "",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "standby": {
+      "url": "/standby",
+      "title": "Backup & Standby | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Standby and activation"
+        },
+        {
+          "tag": "H2",
+          "text": "Record standby activation"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Record standby activation",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Filter",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Use for activation",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Use for activation",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Use for activation",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "standbyAssignmentId",
+              "id": "field-standbyAssignmentId-3",
+              "label": "Standby assignment ID *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "primaryAssignmentId",
+              "id": "field-primaryAssignmentId-4",
+              "label": "Primary assignment ID *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "TEXTAREA",
+              "type": "textarea",
+              "name": "reason",
+              "id": "field-reason-5",
+              "label": "Activation reason *",
+              "placeholder": "",
+              "required": true
+            }
+          ]
+        },
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "fromDate",
+              "id": "field-fromDate-1",
+              "label": "Holiday from",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "toDate",
+              "id": "field-toDate-2",
+              "label": "Holiday to",
+              "placeholder": "",
+              "required": false
+            }
+          ]
+        }
+      ],
+      "tables": [
+        {
+          "headers": [
+            "Assignment ID",
+            "Holiday",
+            "Standby person",
+            "Standby slot",
+            "Status",
+            "Actions"
+          ],
+          "rowCount": 3,
+          "sampleBadges": [
+            "Published"
+          ]
+        }
+      ],
+      "badges": [
+        "Published"
+      ],
+      "emptyStates": []
+    },
+    "dutyHistory": {
+      "url": "/duty-history",
+      "title": "Access denied | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Access denied"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Return to Overview",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Return to Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "handover": {
+      "url": "/handover",
+      "title": "Shift Notes | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Operational handovers"
+        },
+        {
+          "tag": "H2",
+          "text": "Create handover report"
+        },
+        {
+          "tag": "H2",
+          "text": "No handover reports visible"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Add handover item",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Submit handover report",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Filter",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "assignmentId",
+              "id": "field-assignmentId-5",
+              "label": "Assignment ID *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "supersedesHandoverReportId",
+              "id": "field-supersedesHandoverReportId-6",
+              "label": "Supersedes handover report ID (for addendum only)",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "TEXTAREA",
+              "type": "textarea",
+              "name": "summary",
+              "id": "field-summary-7",
+              "label": "Operational summary *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "name": "itemType_0",
+              "id": "field-itemType_0-2",
+              "label": "Item type *",
+              "placeholder": "",
+              "required": true,
+              "options": [
+                {
+                  "value": "NOTE",
+                  "text": "Note"
+                },
+                {
+                  "value": "CONTACT",
+                  "text": "Contact"
+                },
+                {
+                  "value": "REFERENCE",
+                  "text": "Reference"
+                },
+                {
+                  "value": "ACTION_REQUIRED",
+                  "text": "Action required"
+                }
+              ]
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "name": "itemTitle_0",
+              "id": "field-itemTitle_0-3",
+              "label": "Item title *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "TEXTAREA",
+              "type": "textarea",
+              "name": "itemContent_0",
+              "id": "field-itemContent_0-4",
+              "label": "Details *",
+              "placeholder": "",
+              "required": true
+            }
+          ]
+        },
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "name": "assignmentId",
+              "id": "field-assignmentId-1",
+              "label": "Filter by assignment ID (optional)",
+              "placeholder": "",
+              "required": false
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": [
+        "No handover reports visible No operational handover reports match your filter.",
+        ""
+      ]
+    },
+    "notifications": {
+      "url": "/notifications",
+      "title": "Notifications | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Notifications"
+        },
+        {
+          "tag": "H2",
+          "text": "No notifications yet"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [],
+      "tables": [],
+      "badges": [],
+      "emptyStates": [
+        "No notifications yet Workflow notifications for roster publication, replacement requests, and account events appear here.",
+        ""
+      ]
+    },
+    "help": {
+      "url": "/help",
+      "title": "Help Centre | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Help Centre"
+        },
+        {
+          "tag": "H2",
+          "text": "No matching help articles"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Create help article",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Search",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Create help article",
+          "href": "/help/manage/new"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "search",
+              "name": "q",
+              "id": "field-q-3",
+              "label": "Search articles",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "name": "categoryId",
+              "id": "field-categoryId-4",
+              "label": "Category",
+              "placeholder": "",
+              "required": false,
+              "options": [
+                {
+                  "value": "",
+                  "text": "All categories"
+                },
+                {
+                  "value": "1",
+                  "text": "Getting Started"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": [
+        "No matching help articles No published help articles are currently available for your role.",
+        ""
+      ]
+    },
+    "audit": {
+      "url": "/audit",
+      "title": "Audit Log | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Audit events"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Filter",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        },
+        {
+          "text": "Previous",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": true,
+          "classes": "btn btn-secondary btn-sm"
+        },
+        {
+          "text": "Next",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "fromDate",
+              "id": "field-fromDate-1",
+              "label": "From date",
+              "placeholder": "",
+              "required": false
+            },
+            {
+              "tag": "INPUT",
+              "type": "date",
+              "name": "toDate",
+              "id": "field-toDate-2",
+              "label": "To date",
+              "placeholder": "",
+              "required": false
+            }
+          ]
+        }
+      ],
+      "tables": [
+        {
+          "headers": [
+            "Timestamp",
+            "Actor",
+            "Action",
+            "Target",
+            "Reason",
+            "Before / After",
+            "Correlation ID"
+          ],
+          "rowCount": 25,
+          "sampleBadges": [
+            "Roster Period Created",
+            "Standby Vacancy Resolved",
+            "Roster Assignment Created",
+            "Replacement Approved",
+            "Standby Promotion Vacancy Created",
+            "Replacement Requested",
+            "Account Activated",
+            "Account Invitation Issued",
+            "Roster Version Published",
+            "Roster Draft Generated",
+            "Availability Updated On Behalf",
+            "Availability Created On Behalf",
+            "Availability On Behalf Granted"
+          ]
+        }
+      ],
+      "badges": [
+        "Roster Period Created",
+        "Standby Vacancy Resolved",
+        "Roster Assignment Created",
+        "Replacement Approved",
+        "Standby Promotion Vacancy Created",
+        "Replacement Requested",
+        "Account Activated",
+        "Account Invitation Issued",
+        "Roster Version Published",
+        "Roster Draft Generated",
+        "Availability Updated On Behalf",
+        "Availability Created On Behalf",
+        "Availability On Behalf Granted",
+        "Approval Grant Created",
+        "Team Lead Appointed",
+        "Role Assigned",
+        "Team Membership Created"
+      ],
+      "emptyStates": []
+    },
+    "account": {
+      "url": "/account",
+      "title": "Account & Security | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Account and security"
+        },
+        {
+          "tag": "H2",
+          "text": "Signed-in session"
+        },
+        {
+          "tag": "H2",
+          "text": "Change password"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Sign out",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Show",
+          "ariaLabel": "Show password",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Show",
+          "ariaLabel": "Show password",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Show",
+          "ariaLabel": "Show password",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Change password",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-primary"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        }
+      ],
+      "forms": [
+        {
+          "fields": [
+            {
+              "tag": "INPUT",
+              "type": "password",
+              "name": "currentPassword",
+              "id": "field-currentPassword-1",
+              "label": "Current password *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "password",
+              "name": "newPassword",
+              "id": "field-newPassword-2",
+              "label": "New password *",
+              "placeholder": "",
+              "required": true
+            },
+            {
+              "tag": "INPUT",
+              "type": "password",
+              "name": "confirmPassword",
+              "id": "field-confirmPassword-3",
+              "label": "Confirm new password *",
+              "placeholder": "",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "tables": [],
+      "badges": [],
+      "emptyStates": []
+    },
+    "rosterDetail": {
+      "url": "/roster/1",
+      "title": "Schedule overview | Holiday Support Roster",
+      "headings": [
+        {
+          "tag": "H1",
+          "text": "Holiday Support 245938 (RP_245938)"
+        },
+        {
+          "tag": "H2",
+          "text": "Holiday slots and assignments"
+        },
+        {
+          "tag": "H2",
+          "text": "Generation runs and backend fairness explanations"
+        },
+        {
+          "tag": "H2",
+          "text": "Version summary"
+        }
+      ],
+      "tabs": [],
+      "buttons": [
+        {
+          "text": "Toggle navigation",
+          "ariaLabel": "Toggle navigation",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm btn-icon"
+        },
+        {
+          "text": "Jump ⌘K",
+          "ariaLabel": "Quick jump (Ctrl+K)",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-header__search-trigger"
+        },
+        {
+          "text": "Notifications",
+          "ariaLabel": "Notifications",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Mukesh User",
+          "ariaLabel": "Account menu for Mukesh User",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary btn-sm profile-chip"
+        },
+        {
+          "text": "Close navigation menu",
+          "ariaLabel": "Close navigation menu",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm app-sidebar__close-mobile"
+        },
+        {
+          "text": "Generate draft",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Versions & revisions",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-secondary"
+        },
+        {
+          "text": "Handover",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        },
+        {
+          "text": "Handover",
+          "ariaLabel": "",
+          "title": "",
+          "disabled": false,
+          "classes": "btn btn-ghost btn-sm"
+        }
+      ],
+      "links": [
+        {
+          "text": "Overview",
+          "href": "/"
+        },
+        {
+          "text": "Schedules",
+          "href": "/roster"
+        },
+        {
+          "text": "Generate draft",
+          "href": "/roster/1/generate"
+        },
+        {
+          "text": "Versions & revisions",
+          "href": "/roster/1/history"
+        },
+        {
+          "text": "Handover",
+          "href": "/handover?assignmentId=1"
+        },
+        {
+          "text": "Handover",
+          "href": "/handover?assignmentId=2"
+        }
+      ],
+      "forms": [],
+      "tables": [
+        {
+          "headers": [
+            "Holiday",
+            "Slot",
+            "Assigned person",
+            "Origin & status",
+            "Actions"
+          ],
+          "rowCount": 2,
+          "sampleBadges": [
+            "Primary",
+            "Auto-generated",
+            "Published",
+            "Standby (backup)"
+          ]
+        },
+        {
+          "headers": [
+            "Run #",
+            "Version ID",
+            "Algorithm / Policy",
+            "Status",
+            "Feasibility summary"
+          ],
+          "rowCount": 1,
+          "sampleBadges": [
+            "Succeeded"
+          ]
+        }
+      ],
+      "badges": [
+        "Published",
+        "Primary",
+        "Auto-generated",
+        "Standby (backup)",
+        "Succeeded"
+      ],
+      "emptyStates": []
+    }
+  },
+  "errors": []
+}

@@ -1,14 +1,20 @@
 package com.holidayroster.calendar.application;
 
+import com.holidayroster.audit.infrastructure.AuditEventRepository;
 import com.holidayroster.calendar.domain.Holiday;
 import com.holidayroster.calendar.infrastructure.HolidayRepository;
 import com.holidayroster.organization.application.OrganizationService;
 import com.holidayroster.organization.infrastructure.EmployeeRepository;
+import com.holidayroster.organization.infrastructure.UserAccountRepository;
 import com.holidayroster.shared.security.OrganizationAuthorization;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
@@ -18,29 +24,87 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CalendarService {
+    private static final LocalDate MIN_MYSQL_DATE = LocalDate.of(1900, 1, 1);
+    private static final LocalDate MAX_MYSQL_DATE = LocalDate.of(2100, 12, 31);
+
     private final HolidayRepository holidays;
     private final EmployeeRepository employees;
     private final OrganizationAuthorization authorization;
     private final Clock clock;
-    public CalendarService(HolidayRepository holidays, EmployeeRepository employees, OrganizationAuthorization authorization, Clock clock) { this.holidays = holidays; this.employees = employees; this.authorization = authorization; this.clock = clock; }
+    private AuditEventRepository audit;
+    private UserAccountRepository accounts;
+
+    public CalendarService(HolidayRepository holidays, EmployeeRepository employees,
+            OrganizationAuthorization authorization, Clock clock) {
+        this.holidays = holidays;
+        this.employees = employees;
+        this.authorization = authorization;
+        this.clock = clock;
+    }
+
+    @Autowired(required = false)
+    public void setAuditSupport(AuditEventRepository audit, UserAccountRepository accounts) {
+        this.audit = audit;
+        this.accounts = accounts;
+    }
+
     @Transactional(readOnly = true)
     public Page<Holiday> list(LocalDate from, LocalDate to, int page, int size, Authentication caller) {
-        if (!authorization.hasPermission(caller, "CALENDAR.READ")) throw new AccessDeniedException("Calendar read permission is required.");
-        return holidays.findByHolidayDateBetweenOrderByHolidayDate(from == null ? LocalDate.MIN : from, to == null ? LocalDate.MAX : to, PageRequest.of(page, size));
+        if (!authorization.hasPermission(caller, "CALENDAR.READ")) {
+            throw new AccessDeniedException("Calendar read permission is required.");
+        }
+        return holidays.findByHolidayDateBetweenOrderByHolidayDate(
+                from == null ? MIN_MYSQL_DATE : from,
+                to == null ? MAX_MYSQL_DATE : to,
+                PageRequest.of(page, size));
     }
+
+    @Transactional(readOnly = true)
+    public Holiday getById(long id, Authentication caller) {
+        if (!authorization.hasPermission(caller, "CALENDAR.READ")) {
+            throw new AccessDeniedException("Calendar read permission is required.");
+        }
+        return holidays.findById(id).orElseThrow(() -> notFound("Holiday not found."));
+    }
+
     @Transactional
-    public Holiday create(String name, LocalDate date, int primary, int standby, LocalDateTime start, LocalDateTime end, Authentication caller) {
-        requireManage(caller); verifyCapacity(date, primary, standby);
-        if (holidays.existsByHolidayDateAndIdNot(date, -1L)) throw conflict("Holiday date already exists.");
+    public Holiday create(String name, LocalDate date, int primary, int standby,
+            LocalDateTime start, LocalDateTime end, Authentication caller) {
+        return create(name, null, null, date, primary, standby, start, end, Holiday.Status.ACTIVE, caller);
+    }
+
+    @Transactional
+    public Holiday create(String name, String description, String category, LocalDate date,
+            int primary, int standby, LocalDateTime start, LocalDateTime end,
+            Holiday.Status status, Authentication caller) {
+        requireManage(caller);
+        verifyCapacity(date, primary, standby);
+        if (holidays.existsByHolidayDateAndIdNot(date, -1L)) {
+            throw conflict("Holiday date already exists.");
+        }
         try {
-            return holidays.save(new Holiday(name, date, primary, standby, start, end, Instant.now(clock)));
+            Holiday saved = holidays.save(new Holiday(name, description, category, date, primary, standby,
+                    start, end, status == null ? Holiday.Status.ACTIVE : status, Instant.now(clock)));
+            auditHoliday("HOLIDAY_CREATED", saved.getId(), null,
+                    "name=" + saved.getName() + ";date=" + saved.getHolidayDate(), caller);
+            return saved;
         } catch (IllegalArgumentException exception) {
             throw new OrganizationService.OrganizationValidationException(exception.getMessage());
         }
     }
+
     @Transactional
-    public Holiday update(long id, String ifMatch, String name, LocalDate date, int primary, int standby, LocalDateTime start, LocalDateTime end, Authentication caller) {
-        requireManage(caller); verifyCapacity(date, primary, standby);
+    public Holiday update(long id, String ifMatch, String name, LocalDate date, int primary, int standby,
+            LocalDateTime start, LocalDateTime end, Authentication caller) {
+        return update(id, ifMatch, name, null, null, date, primary, standby, start, end, null, caller);
+    }
+
+    @Transactional
+    public Holiday update(long id, String ifMatch, String name, String description, String category,
+            LocalDate date, int primary, int standby, LocalDateTime start, LocalDateTime end,
+            Holiday.Status status, Authentication caller) {
+        requireManage(caller);
+        verifyCapacity(date, primary, standby);
         Holiday holiday = holidays.findByIdForUpdate(id).orElseThrow(() -> notFound("Holiday not found."));
         version(ifMatch, holiday.getRowVersion());
         boolean staffingChanged = !holiday.getHolidayDate().equals(date)
@@ -49,17 +113,282 @@ public class CalendarService {
         if (staffingChanged && holidays.hasCurrentPublishedRosterReference(id)) {
             throw conflict("Published roster holiday date or staffing cannot be changed directly; create and publish a roster revision.");
         }
-        if (holidays.existsByHolidayDateAndIdNot(date, id)) throw conflict("Holiday date already exists.");
+        if (holidays.existsByHolidayDateAndIdNot(date, id)) {
+            throw conflict("Holiday date already exists.");
+        }
+        String before = "name=" + holiday.getName() + ";date=" + holiday.getHolidayDate() + ";status=" + holiday.getStatus();
         try {
-            holiday.update(name, date, primary, standby, start, end, Instant.now(clock));
+            holiday.update(name, description != null ? description : holiday.getDescription(),
+                    category != null ? category : holiday.getCategory(), date, primary, standby,
+                    start, end, status, Instant.now(clock));
         } catch (IllegalArgumentException exception) {
             throw new OrganizationService.OrganizationValidationException(exception.getMessage());
         }
+        auditHoliday("HOLIDAY_UPDATED", holiday.getId(), before,
+                "name=" + holiday.getName() + ";date=" + holiday.getHolidayDate() + ";status=" + holiday.getStatus(), caller);
         return holiday;
     }
-    private void verifyCapacity(LocalDate date, int primary, int standby) { if (date == null || primary + standby > employees.countActiveRotationEligibleOn(date)) throw new OrganizationService.OrganizationValidationException("Requested staffing exceeds the active rotation-eligible employee pool."); }
-    private void requireManage(Authentication caller) { if (!authorization.hasOrganizationPermission(caller, "CALENDAR.MANAGE", false)) throw new AccessDeniedException("Calendar management requires organization scope."); }
-    private static void version(String supplied, long actual) { if (supplied == null || !supplied.replace("\"", "").equals(Long.toString(actual))) throw conflict("If-Match version is stale."); }
+
+    public String importTemplateCsv() {
+        return "holiday_name,holiday_date,description,category,primary_required,standby_required,status\n"
+                + "New Year's Day,2027-01-01,Annual New Year public holiday,PUBLIC,1,1,ACTIVE\n"
+                + "Republic Day,2027-01-26,National holiday,PUBLIC,1,1,ACTIVE\n";
+    }
+
+    @Transactional(readOnly = true)
+    public BulkImportPreview previewBulkImport(String csvContent, Authentication caller) {
+        requireManage(caller);
+        List<ParsedHolidayRow> parsed = parseAndValidateCsv(csvContent);
+        int valid = (int) parsed.stream().filter(r -> "VALID".equals(r.validationStatus())).count();
+        int duplicates = (int) parsed.stream().filter(r -> "DUPLICATE".equals(r.validationStatus())).count();
+        int invalid = (int) parsed.stream().filter(r -> "INVALID".equals(r.validationStatus())).count();
+        return new BulkImportPreview(parsed.size(), valid, duplicates, invalid, parsed);
+    }
+
+    @Transactional
+    public BulkImportResult commitBulkImport(String csvContent, String duplicateMode, Authentication caller) {
+        requireManage(caller);
+        String mode = (duplicateMode == null || duplicateMode.isBlank()) ? "SKIP" : duplicateMode.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("SKIP", "UPDATE_EXISTING").contains(mode)) {
+            throw new OrganizationService.OrganizationValidationException("duplicateMode must be SKIP or UPDATE_EXISTING.");
+        }
+        List<ParsedHolidayRow> parsed = parseAndValidateCsv(csvContent);
+        int created = 0;
+        int updated = 0;
+        int skipped = 0;
+        int failed = 0;
+        List<Long> createdIds = new ArrayList<>();
+        List<BulkImportError> errors = new ArrayList<>();
+        Instant now = Instant.now(clock);
+
+        for (ParsedHolidayRow row : parsed) {
+            if ("INVALID".equals(row.validationStatus())) {
+                failed++;
+                errors.add(new BulkImportError(row.rowNumber(), row.holidayName(), row.holidayDateRaw(), row.message()));
+                continue;
+            }
+            if ("DUPLICATE".equals(row.validationStatus())) {
+                if ("SKIP".equals(mode) || row.existingHolidayId() == null) {
+                    skipped++;
+                    continue;
+                }
+                Holiday existing = holidays.findByIdForUpdate(row.existingHolidayId()).orElse(null);
+                if (existing == null) {
+                    skipped++;
+                    continue;
+                }
+                if (holidays.hasCurrentPublishedRosterReference(existing.getId())) {
+                    failed++;
+                    errors.add(new BulkImportError(row.rowNumber(), row.holidayName(), row.holidayDateRaw(),
+                            "Cannot overwrite a holiday referenced by a published roster."));
+                    continue;
+                }
+                try {
+                    verifyCapacity(row.holidayDate(), row.primaryRequired(), row.standbyRequired());
+                    existing.update(row.holidayName(), row.description(), row.category(),
+                            row.holidayDate(), row.primaryRequired(), row.standbyRequired(),
+                            existing.getDutyWindowStart(), existing.getDutyWindowEnd(),
+                            Holiday.Status.valueOf(row.status()), now);
+                    updated++;
+                } catch (RuntimeException ex) {
+                    failed++;
+                    errors.add(new BulkImportError(row.rowNumber(), row.holidayName(), row.holidayDateRaw(), ex.getMessage()));
+                }
+                continue;
+            }
+
+            try {
+                verifyCapacity(row.holidayDate(), row.primaryRequired(), row.standbyRequired());
+                Holiday saved = holidays.save(new Holiday(row.holidayName(), row.description(), row.category(),
+                        row.holidayDate(), row.primaryRequired(), row.standbyRequired(),
+                        null, null, Holiday.Status.valueOf(row.status()), now));
+                created++;
+                createdIds.add(saved.getId());
+            } catch (RuntimeException ex) {
+                failed++;
+                errors.add(new BulkImportError(row.rowNumber(), row.holidayName(), row.holidayDateRaw(), ex.getMessage()));
+            }
+        }
+
+        auditHoliday("HOLIDAY_BULK_IMPORTED", null, null,
+                "created=" + created + ";updated=" + updated + ";skipped=" + skipped + ";failed=" + failed, caller);
+
+        String errorCsv = buildSafeErrorReportCsv(errors);
+        return new BulkImportResult(created, updated, skipped, failed, createdIds, errors, errorCsv);
+    }
+
+    private List<ParsedHolidayRow> parseAndValidateCsv(String csvContent) {
+        if (csvContent == null || csvContent.isBlank()) {
+            throw new OrganizationService.OrganizationValidationException("CSV content is required.");
+        }
+        List<String> lines = csvContent.replace("\r\n", "\n").replace("\r", "\n").lines()
+                .filter(l -> !l.isBlank()).toList();
+        if (lines.size() < 2) {
+            throw new OrganizationService.OrganizationValidationException("CSV must include a header row and at least one holiday row.");
+        }
+        List<String> headers = parseCsvLine(lines.getFirst()).stream()
+                .map(h -> h.trim().toLowerCase(Locale.ROOT)).toList();
+        Map<String, Integer> col = new HashMap<>();
+        for (int i = 0; i < headers.size(); i++) col.put(headers.get(i), i);
+        if (!col.containsKey("holiday_name") || !col.containsKey("holiday_date")
+                || !col.containsKey("primary_required") || !col.containsKey("standby_required")) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "Missing required CSV headers: holiday_name, holiday_date, primary_required, standby_required.");
+        }
+
+        Set<LocalDate> seenDatesInFile = new HashSet<>();
+        List<ParsedHolidayRow> rows = new ArrayList<>();
+        for (int i = 1; i < lines.size(); i++) {
+            int rowNumber = i + 1;
+            List<String> vals = parseCsvLine(lines.get(i));
+            String name = getCol(vals, col.get("holiday_name"));
+            String dateRaw = getCol(vals, col.get("holiday_date"));
+            String desc = col.containsKey("description") ? getCol(vals, col.get("description")) : "";
+            String cat = col.containsKey("category") ? getCol(vals, col.get("category")) : "";
+            String primaryRaw = getCol(vals, col.get("primary_required"));
+            String standbyRaw = getCol(vals, col.get("standby_required"));
+            String statusRaw = col.containsKey("status") ? getCol(vals, col.get("status")) : "ACTIVE";
+            if (statusRaw.isBlank()) statusRaw = "ACTIVE";
+
+            List<String> errs = new ArrayList<>();
+            if (name.isBlank() || name.length() > 160) errs.add("holiday_name is required (max 160 chars)");
+            LocalDate parsedDate = null;
+            try {
+                parsedDate = LocalDate.parse(dateRaw.trim());
+            } catch (DateTimeParseException ex) {
+                errs.add("holiday_date must be YYYY-MM-DD");
+            }
+            int primary = 0;
+            try {
+                primary = Integer.parseInt(primaryRaw.trim());
+                if (primary < 1) errs.add("primary_required must be >= 1");
+            } catch (NumberFormatException ex) {
+                errs.add("primary_required must be an integer");
+            }
+            int standby = 0;
+            try {
+                standby = Integer.parseInt(standbyRaw.trim());
+                if (standby < 0) errs.add("standby_required must be >= 0");
+            } catch (NumberFormatException ex) {
+                errs.add("standby_required must be an integer");
+            }
+            String normStatus = statusRaw.trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("ACTIVE", "INACTIVE", "CANCELLED").contains(normStatus)) {
+                errs.add("status must be ACTIVE, INACTIVE, or CANCELLED");
+            }
+
+            if (!errs.isEmpty()) {
+                rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,
+                        primary, standby, normStatus, "INVALID", String.join("; ", errs), null));
+                continue;
+            }
+            if (!seenDatesInFile.add(parsedDate)) {
+                rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,
+                        primary, standby, normStatus, "DUPLICATE", "Duplicate holiday_date inside CSV file.", null));
+                continue;
+            }
+            Optional<Holiday> existing = holidays.findByHolidayDate(parsedDate);
+            if (existing.isPresent()) {
+                rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,
+                        primary, standby, normStatus, "DUPLICATE",
+                        "Holiday already exists on " + parsedDate + " (" + existing.get().getName() + ").",
+                        existing.get().getId()));
+                continue;
+            }
+            rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,
+                    primary, standby, normStatus, "VALID", "Ready to import.", null));
+        }
+        return rows;
+    }
+
+    private static List<String> parseCsvLine(String line) {
+        List<String> result = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '"') {
+                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                }
+            } else if (c == ',' && !inQuotes) {
+                result.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        result.add(current.toString().trim());
+        return result;
+    }
+
+    private static String getCol(List<String> row, Integer idx) {
+        if (idx == null || idx < 0 || idx >= row.size()) return "";
+        return row.get(idx) == null ? "" : row.get(idx).trim();
+    }
+
+    private static String buildSafeErrorReportCsv(List<BulkImportError> errors) {
+        if (errors.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("row_number,holiday_name,holiday_date,error_message\n");
+        for (BulkImportError err : errors) {
+            sb.append(err.rowNumber()).append(',')
+              .append(csvCell(err.holidayName())).append(',')
+              .append(csvCell(err.holidayDate())).append(',')
+              .append(csvCell(err.message())).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static String csvCell(String raw) {
+        String s = raw == null ? "" : raw;
+        if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) {
+            s = "'" + s;
+        }
+        return "\"" + s.replace("\"", "\"\"") + "\"";
+    }
+
+    private void auditHoliday(String action, Long targetId, String before, String after, Authentication caller) {
+        if (audit == null || accounts == null || caller == null) return;
+        accounts.findByUsernameIgnoreCase(caller.getName()).ifPresent(actor -> {
+            LocalDateTime nowUtc = LocalDateTime.ofInstant(Instant.now(clock), ZoneOffset.UTC);
+            audit.append(actor.getId(), "USER", action, "HOLIDAY", targetId, nowUtc, null, null,
+                    before, after, "CALENDAR", nowUtc);
+        });
+    }
+
+    private void verifyCapacity(LocalDate date, int primary, int standby) {
+        if (date == null || primary + standby > employees.countActiveRotationEligibleOn(date)) {
+            throw new OrganizationService.OrganizationValidationException("Requested staffing exceeds the active rotation-eligible employee pool.");
+        }
+    }
+
+    private void requireManage(Authentication caller) {
+        if (!authorization.hasOrganizationPermission(caller, "CALENDAR.MANAGE", false)) {
+            throw new AccessDeniedException("Calendar management requires organization scope.");
+        }
+    }
+
+    private static void version(String supplied, long actual) {
+        if (supplied == null || !supplied.replace("\"", "").equals(Long.toString(actual))) {
+            throw conflict("If-Match version is stale.");
+        }
+    }
+
     private static RuntimeException conflict(String message) { return new OrganizationService.InvalidOrganizationState(message); }
     private static RuntimeException notFound(String message) { return new OrganizationService.OrganizationNotFound(message); }
+
+    public record ParsedHolidayRow(int rowNumber, String holidayName, String holidayDateRaw, LocalDate holidayDate,
+            String description, String category, int primaryRequired, int standbyRequired, String status,
+            String validationStatus, String message, Long existingHolidayId) { }
+
+    public record BulkImportPreview(int totalRows, int validCount, int duplicateCount, int invalidCount,
+            List<ParsedHolidayRow> rows) { }
+
+    public record BulkImportError(int rowNumber, String holidayName, String holidayDate, String message) { }
+
+    public record BulkImportResult(int createdCount, int updatedCount, int skippedCount, int failedCount,
+            List<Long> createdIds, List<BulkImportError> errors, String errorReportCsv) { }
 }

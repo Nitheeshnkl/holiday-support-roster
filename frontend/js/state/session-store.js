@@ -109,15 +109,23 @@ export function hasAnyPermission(permissionCodes = []) {
 export function hasScope(scopeCode, resourceId = null) {
   const scopes = state.session?.user?.scopes;
   if (!Array.isArray(scopes)) return false;
-  if (scopes.includes('ORG')) return true;
-  if (scopeCode === 'OWN') return scopes.includes('OWN');
-  if (scopeCode === 'TEAM') return resourceId == null ? scopes.some((scope) => scope === 'TEAM' || String(scope).startsWith('TEAM:')) : scopes.some((scope) => scope === 'TEAM' || scope === `TEAM:${resourceId}`);
-  return scopes.includes(scopeCode);
+  if (scopes.includes('SCOPE:ORG') || scopes.includes('ORG')) return true;
+  if (scopeCode === 'OWN') {
+    return scopes.some((scope) => scope === 'OWN' || scope === 'SCOPE:OWN' || String(scope).startsWith('SCOPE:OWN:'));
+  }
+  if (scopeCode === 'TEAM') {
+    return resourceId == null
+      ? scopes.some((scope) => scope === 'TEAM' || String(scope).startsWith('TEAM:') || String(scope).startsWith('SCOPE:TEAM:'))
+      : scopes.some((scope) => scope === 'TEAM' || scope === `TEAM:${resourceId}` || scope === `SCOPE:TEAM:${resourceId}`);
+  }
+  return scopes.includes(scopeCode) || scopes.includes(`SCOPE:${scopeCode}`);
 }
 
 export function hasRole(roleCode) {
   const roles = state.session?.user?.roles;
-  return Array.isArray(roles) && roles.includes(roleCode);
+  if (!Array.isArray(roles)) return false;
+  const normalized = String(roleCode || '').replace(/^ROLE_/, '');
+  return roles.includes(normalized) || roles.includes(`ROLE_${normalized}`);
 }
 
 export function canApproveReplacements() {

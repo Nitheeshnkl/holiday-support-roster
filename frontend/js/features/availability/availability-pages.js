@@ -111,6 +111,14 @@ export async function renderAvailabilityPage({ container, navigate, signal }) {
           ],
         }),
         createField({ name: 'reasonCode', label: 'Reason code (optional)', maxlength: 40 }),
+        canOnBehalf
+          ? createField({
+              name: 'employeeId',
+              label: 'On behalf of Employee ID (optional; leave blank for self)',
+              type: 'number',
+              min: 1,
+            })
+          : null,
         createField({ name: 'startDate', label: 'Start date', type: 'date', required: true }),
         createField({ name: 'endDate', label: 'End date', type: 'date', required: true }),
         createField({ name: 'note', label: 'Note (optional)', type: 'textarea', maxlength: 500, rows: 2, fullWidth: true })
@@ -132,7 +140,9 @@ export async function renderAvailabilityPage({ container, navigate, signal }) {
         clear(errBox);
         submitBtn.disabled = true;
         try {
+          const empIdRaw = String(fd.get('employeeId') || '').trim();
           await availabilityApi.createAvailability({
+            ...(empIdRaw ? { employeeId: Number(empIdRaw) } : {}),
             availabilityType: String(fd.get('availabilityType')),
             startDate: String(fd.get('startDate')),
             endDate: String(fd.get('endDate')),

@@ -8,6 +8,13 @@ export function listHolidays({ fromDate, toDate, page = 0, pageSize = 25, signal
   });
 }
 
+export function getHoliday(holidayId, { signal } = {}) {
+  return apiRequest(`/holidays/${encodeURIComponent(holidayId)}`, {
+    method: 'GET',
+    signal,
+  });
+}
+
 export function createHoliday(input) {
   return apiRequest('/holidays', {
     method: 'POST',
@@ -20,5 +27,19 @@ export function updateHoliday(holidayId, input, ifMatch) {
     method: 'PATCH',
     body: input,
     ifMatch: requireIfMatch(ifMatch),
+  });
+}
+
+export function previewHolidayImport(csvContent) {
+  return apiRequest('/holidays/import/preview', {
+    method: 'POST',
+    body: { csvContent },
+  });
+}
+
+export function commitHolidayImport(csvContent, duplicateMode = 'SKIP') {
+  return apiRequest('/holidays/import/commit', {
+    method: 'POST',
+    body: { csvContent, duplicateMode },
   });
 }
