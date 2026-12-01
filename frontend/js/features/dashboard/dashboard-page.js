@@ -147,7 +147,7 @@ export async function renderDashboardPage({ container, session, navigate, signal
                 navigate('/holidays');
               },
             },
-            'View calendar'
+            'View holidays'
           )
         )
       );
@@ -168,7 +168,7 @@ export async function renderDashboardPage({ container, session, navigate, signal
                 {},
                 `${formatIsoDate(h.holidayDate)} — `,
                 el('strong', {}, h.name),
-                ` (Primary: ${h.primaryCount}, Standby: ${h.standbyCount}) `,
+                ` — Assigned: ${(h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'Not yet assigned'} `,
                 createStatusBadge(h.status)
               )
             )
@@ -184,7 +184,7 @@ export async function renderDashboardPage({ container, session, navigate, signal
         el(
           'div',
           { className: 'panel__header' },
-          el('h2', { id: 'dash-ros-h' }, 'Roster periods'),
+          el('h2', { id: 'dash-ros-h' }, 'Rosters'),
           el(
             'a',
             {

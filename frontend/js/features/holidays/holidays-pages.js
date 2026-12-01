@@ -6,9 +6,10 @@ import { createAlert, createEmptyState, createSkeleton, showToast } from '../../
 import { createDataTable } from '../../components/data-table.js';
 import { createPagination } from '../../components/pagination.js';
 import { createStatusBadge } from '../../components/status-badge.js';
-import { hasPermission } from '../../state/session-store.js';
+import { hasPermission, hasRole, hasScope } from '../../state/session-store.js';
 import { resolveIfMatch } from '../../api/client.js';
 import * as holidaysApi from '../../api/holidays.js';
+import * as employeesApi from '../../api/employees.js';
 import { isAbortError } from '../../api/errors.js';
 
 export async function renderHolidaysPage({ container, navigate, signal }) {
@@ -19,6 +20,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
   let viewMode = 'list';
 
   const canManage = hasPermission('CALENDAR.MANAGE');
+  const canBulkImport = hasRole('ADMIN') && canManage;
   const listHost = el('div', { className: 'stack' });
 
   const filterForm = el(
@@ -198,7 +200,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
     );
   };
 
-  if (canManage) renderBulkPanel();
+  if (canBulkImport) renderBulkPanel();
 
   const toggleBulkBtn = el('button', { type: 'button', className: 'btn btn-secondary' }, 'Bulk import CSV');
   toggleBulkBtn.addEventListener('click', () => {
@@ -215,7 +217,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
         el('h1', { id: 'main-heading', tabindex: '-1' }, 'Holidays'),
         el('p', { className: 'muted' }, 'Date-ordered holiday calendar and explicit per-holiday Primary and Standby staffing counts.')
       ),
-      canManage
+      canBulkImport
         ? el(
             'div',
             { className: 'page-header__actions' },
@@ -235,7 +237,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
           )
         : null
     ),
-    canManage ? bulkPanel : null,
+    canBulkImport ? bulkPanel : null,
     el('search', {}, filterForm),
     el('div', { className: 'tablist', role: 'tablist', 'aria-label': 'Holiday view mode' }, listBtn, calBtn),
     listHost
@@ -300,7 +302,8 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
                     )
                   ),
                   el('div', { className: 'cluster' }, createStatusBadge(h.status || 'ACTIVE')),
-                  el('p', { className: 'muted' }, `Primary required: ${h.primaryCount} · Standby required: ${h.standbyCount}`)
+                  el('p', { className: 'muted' }, `Assigned: ${(h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'Not yet assigned'}`),
+                  el('p', { className: 'muted' }, `Primary required: ${h.primaryCount ?? 0} · Standby required: ${h.standbyCount ?? 0}`)
                 )
               )
             )
@@ -332,6 +335,11 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
             { key: 'holidayDate', label: 'Date', render: (h) => formatIsoDate(h.holidayDate) },
             { key: 'primaryCount', label: 'Primary count' },
             { key: 'standbyCount', label: 'Standby count' },
+            {
+              key: 'assignedEmployeeNames',
+              label: 'Assigned employees',
+              render: (h) => (h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'Not yet assigned',
+            },
             {
               key: 'dutyWindowStart',
               label: 'Duty window (UTC)',
@@ -418,6 +426,25 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
   const canManage = hasPermission('CALENDAR.MANAGE');
   const host = el('div', { className: 'stack' });
   container.appendChild(host);
+  let employeeOptions = [];
+  let teamOptions = [];
+  if (canManage) {
+    try {
+      const [employeesRes, teamsRes] = await Promise.all([
+        employeesApi.listEmployees({ page: 0, pageSize: 100, active: true, signal }),
+        hasScope('ORG') || hasScope('TEAM')
+          ? employeesApi.listTeams({ page: 0, pageSize: 100, signal })
+          : Promise.resolve({ items: [] }),
+      ]);
+      employeeOptions = (employeesRes?.items || []).map((employee) =>
+        ({ value: String(employee.id), label: employee.displayName || employee.employeeCode || `Employee #${employee.id}` }));
+      teamOptions = (teamsRes?.items || []).map((team) =>
+        ({ value: String(team.id), label: team.name || `Team #${team.id}` }));
+    } catch (err) {
+      employeeOptions = [];
+      teamOptions = [];
+    }
+  }
 
   let existing = null;
   if (!isNew) {
@@ -461,7 +488,7 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
     variant: 'info',
     title: 'Explicit staffing & post-publication rule (FDR-04 / FDR-10)',
     message:
-      'Primary count (>= 1) and Standby count (>= 0) must be explicitly specified with no hardcoded defaults. Direct edits apply only before a published roster references this holiday; after publication, date, staffing, or cancellation changes require a reasoned Roster Revision.',
+      'Primary count (>= 1) and Standby count (>= 0) must be specified explicitly. Saving a holiday change automatically updates and publishes the roster.',
   });
 
   if (!canManage && !isNew) {
@@ -477,6 +504,8 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
           el('div', { className: 'kv-item' }, el('dt', {}, 'Date'), el('dd', {}, formatIsoDate(existing.holidayDate))),
           el('div', { className: 'kv-item' }, el('dt', {}, 'Primary required'), el('dd', {}, String(existing.primaryCount))),
           el('div', { className: 'kv-item' }, el('dt', {}, 'Standby required'), el('dd', {}, String(existing.standbyCount))),
+          el('div', { className: 'kv-item' }, el('dt', {}, 'Assigned employees'), el('dd', {},
+            (existing.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'Not yet assigned')),
           el('div', { className: 'kv-item' }, el('dt', {}, 'Duty window start'), el('dd', {}, formatDateTimeUtc(existing.dutyWindowStart))),
           el('div', { className: 'kv-item' }, el('dt', {}, 'Duty window end'), el('dd', {}, formatDateTimeUtc(existing.dutyWindowEnd)))
         )
@@ -560,6 +589,47 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
     el(
       'fieldset',
       { className: 'field-group' },
+      el('legend', {}, 'Assignment'),
+      createField({
+        name: 'assignmentMode',
+        label: 'Assignment mode',
+        type: 'select',
+        required: true,
+        value: 'SYSTEM',
+        options: [
+          { value: 'SYSTEM', label: 'System-generated assignment' },
+          { value: 'MANUAL', label: 'Direct/manual assignment' },
+        ],
+      }),
+      el(
+        'div',
+        { className: 'form-grid' },
+        createField({
+          name: 'assignmentTeamId',
+          label: 'Filter selected employees by team (optional)',
+          type: teamOptions.length ? 'select' : 'text',
+          options: [{ value: '', label: 'All allowed employees' }, ...teamOptions],
+        }),
+        el(
+          'label',
+          { className: 'field' },
+          el('span', { className: 'field__label' }, 'Directly assigned employees'),
+          el('select', {
+            name: 'manualEmployeeIds',
+            className: 'select',
+            multiple: true,
+            size: Math.min(8, Math.max(4, employeeOptions.length)),
+            'aria-describedby': 'manual-assignment-hint',
+          }, ...employeeOptions.map((option) =>
+            el('option', { value: option.value }, option.label))),
+          el('small', { id: 'manual-assignment-hint', className: 'muted' },
+            'Hold Ctrl/Cmd to select the exact number of Primary and Standby employees.')
+        )
+      )
+    ),
+    el(
+      'fieldset',
+      { className: 'field-group' },
       el('legend', {}, 'Optional duty window (UTC)'),
       el(
         'div',
@@ -605,7 +675,7 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
                 navigate('/roster');
               },
             },
-            'Post-publish changes via Roster Revision'
+            'Automatic roster update'
           )
         : null
     )
@@ -634,6 +704,9 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
         standbyCount: Number(fd.get('standbyCount')),
         dutyWindowStart: fromDateTimeLocalValue(fd.get('dutyWindowStart')),
         dutyWindowEnd: fromDateTimeLocalValue(fd.get('dutyWindowEnd')),
+        assignmentMode: String(fd.get('assignmentMode') || 'SYSTEM'),
+        assignmentTeamId: fd.get('assignmentTeamId') ? Number(fd.get('assignmentTeamId')) : null,
+        manualEmployeeIds: fd.getAll('manualEmployeeIds').map((value) => Number(value)).filter(Number.isFinite),
       };
 
       submitBtn.disabled = true;

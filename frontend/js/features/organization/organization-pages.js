@@ -274,7 +274,7 @@ export async function renderEmployeeDetailPage({ container, params, navigate, si
 
   const loadAll = async () => {
     try {
-      const [emp, membershipsRes, roleAssignmentsRes, teamsRes, rolesRes, dutyRes] =
+      const [emp, membershipsRes, roleAssignmentsRes, teamsRes, rolesRes, dutyRes, futureDutyRes] =
         await Promise.all([
           employeesApi.getEmployee(employeeId, { signal }),
           employeesApi.listEmployeeTeamMemberships(employeeId, { page: 0, pageSize: 25, signal }).catch(() => null),
@@ -282,6 +282,7 @@ export async function renderEmployeeDetailPage({ container, params, navigate, si
           (hasScope('ORG') || hasScope('TEAM')) ? employeesApi.listTeams({ page: 0, pageSize: 100, signal }).catch(() => null) : Promise.resolve(null),
           employeesApi.listVisibleRoles({ page: 0, pageSize: 100, signal }).catch(() => null),
           historyApi.getDutyHistory({ employeeId, dimension: selectedDimension, page: 0, pageSize: 10, signal }).catch((err) => ({ err })),
+          historyApi.getDutyHistory({ employeeId, dimension: 'FUTURE_PUBLISHED_PRIMARY', page: 0, pageSize: 100, signal }).catch((err) => ({ err })),
         ]);
       if (signal?.aborted) return;
 
@@ -666,6 +667,26 @@ export async function renderEmployeeDetailPage({ container, params, navigate, si
         dutyBody
       );
 
+      const effectiveItems = dutyRes?.items || [];
+      const futureItems = futureDutyRes?.items || [];
+      const summaryPanel = el(
+        'section',
+        { className: 'panel', 'aria-labelledby': 'emp-assignment-summary-h' },
+        el('h2', { id: 'emp-assignment-summary-h' }, 'Assignment summary'),
+        el(
+          'dl',
+          { className: 'kv-grid' },
+          el('div', { className: 'kv-item' }, el('dt', {}, 'Assigned days'), el('dd', {},
+            String(dutyRes?.page?.totalElements ?? effectiveItems.length))),
+          el('div', { className: 'kv-item' }, el('dt', {}, 'Upcoming assignments'), el('dd', {},
+            String(futureDutyRes?.page?.totalElements ?? futureItems.length))),
+          el('div', { className: 'kv-item' }, el('dt', {}, 'Assigned dates'), el('dd', {},
+            effectiveItems.map((item) => item.holidayDate).filter(Boolean).join(', ') || 'No published assignments')),
+          el('div', { className: 'kv-item' }, el('dt', {}, 'Holidays'), el('dd', {},
+            effectiveItems.map((item) => item.holidayName).filter(Boolean).join(', ') || 'No published holidays'))
+        )
+      );
+
       host.append(
         el(
           'div',
@@ -682,6 +703,7 @@ export async function renderEmployeeDetailPage({ container, params, navigate, si
         profilePanel,
         membershipPanel,
         rolePanel,
+        summaryPanel,
         dutyPanel
       );
     } catch (err) {

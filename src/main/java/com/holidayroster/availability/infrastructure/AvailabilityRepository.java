@@ -25,7 +25,7 @@ public interface AvailabilityRepository extends JpaRepository<AvailabilityRecord
  Page<AvailabilityRecord> findVisibleWithinTeams(@Param("employeeId") Long employeeId,
         @Param("teamIds") java.util.Collection<Long> teamIds, @Param("toDate") LocalDate toDate,
         @Param("fromDate") LocalDate fromDate, Pageable pageable);
- @Query("select a from AvailabilityRecord a where a.status = com.holidayroster.availability.domain.AvailabilityRecord.Status.ACTIVE and a.startDate <= :day and a.endDate >= :day")
+ @Query("select a from AvailabilityRecord a where a.status in (com.holidayroster.availability.domain.AvailabilityRecord.Status.ACTIVE, com.holidayroster.availability.domain.AvailabilityRecord.Status.APPROVED) and a.startDate <= :day and a.endDate >= :day")
  java.util.List<AvailabilityRecord> findEffectiveOn(@Param("day") LocalDate day);
  @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select a from AvailabilityRecord a where a.id=:id") Optional<AvailabilityRecord> findByIdForUpdate(Long id);
 }

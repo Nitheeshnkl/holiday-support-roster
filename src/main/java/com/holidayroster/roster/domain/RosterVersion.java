@@ -90,4 +90,7 @@ public class RosterVersion {
     public Long getPublishedByUserAccountId() { return publishedByUserAccountId; }
     public Instant getPublishedAtUtc() { return publishedAtUtc; }
     public long getRowVersion() { return rowVersion; }
+    public String getRosterCode() {
+        return "ROSTER-" + String.format(java.util.Locale.ROOT, "%06d", id == null ? 0 : id);
+    }
 }

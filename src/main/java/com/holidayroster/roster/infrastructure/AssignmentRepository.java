@@ -12,6 +12,7 @@ import java.util.Optional;
 
 public interface AssignmentRepository extends JpaRepository<Assignment, Long> {
     List<Assignment> findByRosterVersionIdOrderById(Long versionId);
+    List<Assignment> findByRosterVersionIdAndRosterSlotId(Long rosterVersionId, Long rosterSlotId);
     boolean existsByRosterVersionIdAndHolidayIdAndEmployeeId(Long versionId, Long holidayId, Long employeeId);
     boolean existsByRosterSlotId(Long rosterSlotId);
 

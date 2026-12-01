@@ -74,4 +74,7 @@ public class GenerationRun {
     public Status getStatus() { return status; }
     public String getFeasibilitySummary() { return feasibilitySummary; }
     public String getExplanations() { return explanations; }
+    public String getRosterCode() {
+        return "RUN-" + String.format(java.util.Locale.ROOT, "%06d", id == null ? 0 : id);
+    }
 }

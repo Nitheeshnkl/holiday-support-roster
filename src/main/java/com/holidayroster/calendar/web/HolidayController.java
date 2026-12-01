@@ -38,22 +38,30 @@ public class HolidayController {
             @RequestParam(defaultValue = "25") @Min(1) @Max(100) int pageSize,
             Authentication authentication) {
         Page<Holiday> result = service.list(fromDate, toDate, page, pageSize, authentication);
-        return new HolidayList(result.getContent().stream().map(HolidayView::from).toList(), PageMeta.from(result));
+        return new HolidayList(result.getContent().stream()
+                .map(holiday -> HolidayView.from(holiday,
+                        service.assignedEmployeeNames(holiday.getId(), authentication)))
+                .toList(), PageMeta.from(result));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<HolidayView> getById(@PathVariable long id, Authentication authentication) {
         Holiday holiday = service.getById(id, authentication);
-        return ResponseEntity.ok().eTag("\"" + holiday.getRowVersion() + "\"").body(HolidayView.from(holiday));
+        return ResponseEntity.ok().eTag("\"" + holiday.getRowVersion() + "\"")
+                .body(HolidayView.from(holiday,
+                        service.assignedEmployeeNames(holiday.getId(), authentication)));
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public HolidayView create(@Valid @RequestBody HolidayInput input, Authentication authentication) {
         Holiday.Status status = parseStatus(input.status(), Holiday.Status.ACTIVE);
-        return HolidayView.from(service.create(input.name(), input.description(), input.category(),
+        Holiday holiday = service.create(input.name(), input.description(), input.category(),
                 input.holidayDate(), input.primaryCount(), input.standbyCount(),
-                input.dutyWindowStart(), input.dutyWindowEnd(), status, authentication));
+                input.dutyWindowStart(), input.dutyWindowEnd(), status,
+                input.assignmentMode(), input.assignmentTeamId(), input.manualEmployeeIds(), authentication);
+        return HolidayView.from(holiday,
+                service.assignedEmployeeNames(holiday.getId(), authentication));
     }
 
     @PatchMapping("/{id}")
@@ -65,12 +73,24 @@ public class HolidayController {
         Holiday.Status status = parseStatus(input.status(), null);
         Holiday holiday = service.update(id, ifMatch, input.name(), input.description(), input.category(),
                 input.holidayDate(), input.primaryCount(), input.standbyCount(),
-                input.dutyWindowStart(), input.dutyWindowEnd(), status, authentication);
-        return ResponseEntity.ok().eTag("\"" + holiday.getRowVersion() + "\"").body(HolidayView.from(holiday));
+                input.dutyWindowStart(), input.dutyWindowEnd(), status,
+                input.assignmentMode(), input.assignmentTeamId(), input.manualEmployeeIds(), authentication);
+        return ResponseEntity.ok().eTag("\"" + holiday.getRowVersion() + "\"")
+                .body(HolidayView.from(holiday,
+                        service.assignedEmployeeNames(holiday.getId(), authentication)));
+    }
+
+    @org.springframework.web.bind.annotation.DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable long id,
+            @RequestHeader("If-Match") String ifMatch,
+            Authentication authentication) {
+        service.delete(id, ifMatch, authentication);
     }
 
     @GetMapping(value = "/import-template", produces = "text/csv")
-    public ResponseEntity<String> importTemplate() {
+    public ResponseEntity<String> importTemplate(Authentication authentication) {
+        // Template access is intentionally a calendar read; commit and preview are Admin-only.
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"holiday_import_template.csv\"")
                 .contentType(MediaType.parseMediaType("text/csv; charset=utf-8"))
@@ -106,7 +126,10 @@ public class HolidayController {
             LocalDateTime dutyWindowEnd,
             @Size(max = 500) String description,
             @Size(max = 60) String category,
-            String status) { }
+            String status,
+            String assignmentMode,
+            Long assignmentTeamId,
+            java.util.List<Long> manualEmployeeIds) { }
 
     public record BulkImportRequest(@NotBlank String csvContent) { }
 
@@ -123,12 +146,13 @@ public class HolidayController {
             LocalDateTime dutyWindowStart,
             LocalDateTime dutyWindowEnd,
             String status,
+            java.util.List<String> assignedEmployeeNames,
             long rowVersion) {
-        static HolidayView from(Holiday holiday) {
+        static HolidayView from(Holiday holiday, java.util.List<String> assignedEmployeeNames) {
             return new HolidayView(holiday.getId(), holiday.getName(), holiday.getDescription(),
                     holiday.getCategory(), holiday.getHolidayDate(), holiday.getPrimaryCount(),
                     holiday.getStandbyCount(), holiday.getDutyWindowStart(), holiday.getDutyWindowEnd(),
-                    holiday.getStatus().name(), holiday.getRowVersion());
+                    holiday.getStatus().name(), assignedEmployeeNames, holiday.getRowVersion());
         }
     }
 

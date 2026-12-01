@@ -7,10 +7,19 @@ export function getNavigationSections(user) {
   const workspace = [
     { label: 'Overview', path: '/', matchPrefix: '/', icon: 'home', tourKey: 'nav-overview' },
   ];
+  if (hasRole('TEAM_LEAD') || hasRole('MEMBER')) {
+    workspace.push({
+      label: 'My Assignments',
+      path: '/my-assignments',
+      matchPrefix: '/my-assignments',
+      icon: 'calendar',
+      tourKey: 'nav-my-assignments',
+    });
+  }
 
   if (hasAnyPermission(['ROSTER.READ', 'CALENDAR.READ'])) {
     workspace.push({
-      label: 'Schedule Calendar',
+      label: 'Calendar',
       path: '/calendar',
       matchPrefix: '/calendar',
       icon: 'calendar',
@@ -37,7 +46,7 @@ export function getNavigationSections(user) {
   const scheduling = [];
   if (hasPermission('ROSTER.READ')) {
     scheduling.push({
-      label: 'Schedules',
+      label: 'Rosters',
       path: '/roster',
       matchPrefix: '/roster',
       icon: 'layers',
@@ -53,32 +62,7 @@ export function getNavigationSections(user) {
       tourKey: 'nav-holidays',
     });
   }
-  if (hasAnyPermission(['REPLACEMENT.READ', 'REPLACEMENT.REQUEST_OWN', 'REPLACEMENT.APPROVE'])) {
-    scheduling.push({
-      label: 'Requests',
-      path: '/replacements',
-      matchPrefix: '/replacements',
-      icon: 'repeat',
-      tourKey: 'nav-replacements',
-    });
-  }
-  if (hasPermission('STANDBY.ACTIVATE')) {
-    scheduling.push({
-      label: 'Standby & Activation',
-      path: '/standby',
-      matchPrefix: '/standby',
-      icon: 'shield',
-      tourKey: 'nav-standby',
-    });
-  } else if (hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER'))) {
-    scheduling.push({
-      label: 'Standby Overview',
-      path: '/standby',
-      matchPrefix: '/standby',
-      icon: 'shield',
-      tourKey: 'nav-standby',
-    });
-  }
+  // Replacement requests and standby/activation are intentionally not exposed.
 
   const operations = [];
   if (hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM') || hasScope('OWN'))) {
@@ -90,16 +74,8 @@ export function getNavigationSections(user) {
       tourKey: 'nav-employees',
     });
   }
-  if (hasPermission('ORG.AUTHORITY.MANAGE') && hasScope('ORG')) {
-    operations.push({
-      label: 'Approval Authority',
-      path: '/authority/grants',
-      matchPrefix: '/authority',
-      icon: 'shield',
-      tourKey: 'nav-authority',
-    });
-  }
-  if (hasPermission('DUTY.REPORT.READ') && (hasScope('ORG') || hasScope('TEAM') || hasScope('OWN'))) {
+  if (hasPermission('DUTY.REPORT.READ') && (hasScope('ORG') || hasScope('TEAM'))
+      && (hasRole('ADMIN') || hasRole('MANAGER'))) {
     operations.push({
       label: 'Work History',
       path: '/duty-history',
@@ -108,9 +84,10 @@ export function getNavigationSections(user) {
       tourKey: 'nav-duty-history',
     });
   }
-  if (hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE'])) {
+  if (hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE']) &&
+      (hasRole('TEAM_LEAD') || hasRole('MEMBER'))) {
     operations.push({
-      label: 'Shift Notes',
+      label: 'Handover',
       path: '/handover',
       matchPrefix: '/handover',
       icon: 'fileText',

@@ -111,6 +111,53 @@ public class AvailabilityService {
     }
 
     @Transactional
+    public AvailabilityRecord approve(long id, String tag, String decisionReason, Authentication actor) {
+        requireManagerOrAdmin(actor);
+        AvailabilityRecord record = records.findByIdForUpdate(id)
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Availability record not found."));
+        version(tag, record.getRowVersion());
+        record.approve(clock.instant());
+        AvailabilityRecord saved = records.save(record);
+        auditApproval(actor, "AVAILABILITY_APPROVED", saved, decisionReason);
+        return saved;
+    }
+
+    @Transactional
+    public AvailabilityRecord reject(long id, String tag, String decisionReason, Authentication actor) {
+        requireManagerOrAdmin(actor);
+        AvailabilityRecord record = records.findByIdForUpdate(id)
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Availability record not found."));
+        version(tag, record.getRowVersion());
+        record.reject(clock.instant());
+        AvailabilityRecord saved = records.save(record);
+        auditApproval(actor, "AVAILABILITY_REJECTED", saved, decisionReason);
+        return saved;
+    }
+
+    private void requireManagerOrAdmin(Authentication actor) {
+        boolean managerOrAdmin = actor.getAuthorities().stream()
+                .map(a -> a.getAuthority())
+                .anyMatch(a -> "ROLE_MANAGER".equals(a) || "ROLE_ADMIN".equals(a));
+        if (!authorization.isOrganizationScoped(actor) || !managerOrAdmin
+                || !authorization.hasPermission(actor, "AVAILABILITY.READ")) {
+            throw new AccessDeniedException("Manager or Admin availability approval authority is required.");
+        }
+    }
+
+    private void auditApproval(Authentication actor, String action, AvailabilityRecord record,
+            String decisionReason) {
+        UserAccount account = accounts.findByUsernameIgnoreCase(actor.getName())
+                .orElseThrow(() -> new AccessDeniedException("Authenticated account attribution is unavailable."));
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
+        audit.append(account.getId(), "USER", action, "AVAILABILITY_RECORD", record.getId(),
+                now, null, null, "status=PENDING",
+                "status=" + record.getStatus()
+                        + (decisionReason == null || decisionReason.isBlank()
+                        ? "" : ";reason=" + decisionReason.trim()),
+                "AVAILABILITY", now);
+    }
+
+    @Transactional
     public void withdraw(long id, String tag, Authentication actor) {
         AvailabilityRecord record = locked(id, actor);
         version(tag, record.getRowVersion());

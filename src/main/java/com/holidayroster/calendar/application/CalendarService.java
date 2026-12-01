@@ -31,8 +31,10 @@ public class CalendarService {
     private final EmployeeRepository employees;
     private final OrganizationAuthorization authorization;
     private final Clock clock;
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
     private AuditEventRepository audit;
     private UserAccountRepository accounts;
+    private com.holidayroster.roster.application.RosterService rosterService;
 
     public CalendarService(HolidayRepository holidays, EmployeeRepository employees,
             OrganizationAuthorization authorization, Clock clock) {
@@ -46,6 +48,15 @@ public class CalendarService {
     public void setAuditSupport(AuditEventRepository audit, UserAccountRepository accounts) {
         this.audit = audit;
         this.accounts = accounts;
+    }
+
+    @Autowired(required = false)
+    public void setRosterSupport(com.holidayroster.roster.application.RosterService rosterService) {
+        this.rosterService = rosterService;
+    }
+    @Autowired(required = false)
+    public void setJdbc(org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
     }
 
     @Transactional(readOnly = true)
@@ -77,6 +88,24 @@ public class CalendarService {
     public Holiday create(String name, String description, String category, LocalDate date,
             int primary, int standby, LocalDateTime start, LocalDateTime end,
             Holiday.Status status, Authentication caller) {
+        return create(name, description, category, date, primary, standby, start, end,
+                status, null, null, caller);
+    }
+
+    @Transactional
+    public Holiday create(String name, String description, String category, LocalDate date,
+            int primary, int standby, LocalDateTime start, LocalDateTime end,
+            Holiday.Status status, String assignmentMode, java.util.List<Long> manualEmployeeIds,
+            Authentication caller) {
+        return create(name, description, category, date, primary, standby, start, end,
+                status, assignmentMode, null, manualEmployeeIds, caller);
+    }
+
+    @Transactional
+    public Holiday create(String name, String description, String category, LocalDate date,
+            int primary, int standby, LocalDateTime start, LocalDateTime end,
+            Holiday.Status status, String assignmentMode, Long assignmentTeamId,
+            java.util.List<Long> manualEmployeeIds, Authentication caller) {
         requireManage(caller);
         verifyCapacity(date, primary, standby);
         if (holidays.existsByHolidayDateAndIdNot(date, -1L)) {
@@ -87,6 +116,7 @@ public class CalendarService {
                     start, end, status == null ? Holiday.Status.ACTIVE : status, Instant.now(clock)));
             auditHoliday("HOLIDAY_CREATED", saved.getId(), null,
                     "name=" + saved.getName() + ";date=" + saved.getHolidayDate(), caller);
+            rerunPublishedRoster(caller, saved.getId(), assignmentMode, assignmentTeamId, manualEmployeeIds);
             return saved;
         } catch (IllegalArgumentException exception) {
             throw new OrganizationService.OrganizationValidationException(exception.getMessage());
@@ -103,16 +133,28 @@ public class CalendarService {
     public Holiday update(long id, String ifMatch, String name, String description, String category,
             LocalDate date, int primary, int standby, LocalDateTime start, LocalDateTime end,
             Holiday.Status status, Authentication caller) {
+        return update(id, ifMatch, name, description, category, date, primary, standby,
+                start, end, status, null, null, caller);
+    }
+
+    @Transactional
+    public Holiday update(long id, String ifMatch, String name, String description, String category,
+            LocalDate date, int primary, int standby, LocalDateTime start, LocalDateTime end,
+            Holiday.Status status, String assignmentMode, java.util.List<Long> manualEmployeeIds,
+            Authentication caller) {
+        return update(id, ifMatch, name, description, category, date, primary, standby,
+                start, end, status, assignmentMode, null, manualEmployeeIds, caller);
+    }
+
+    @Transactional
+    public Holiday update(long id, String ifMatch, String name, String description, String category,
+            LocalDate date, int primary, int standby, LocalDateTime start, LocalDateTime end,
+            Holiday.Status status, String assignmentMode, Long assignmentTeamId,
+            java.util.List<Long> manualEmployeeIds, Authentication caller) {
         requireManage(caller);
         verifyCapacity(date, primary, standby);
         Holiday holiday = holidays.findByIdForUpdate(id).orElseThrow(() -> notFound("Holiday not found."));
         version(ifMatch, holiday.getRowVersion());
-        boolean staffingChanged = !holiday.getHolidayDate().equals(date)
-                || holiday.getPrimaryCount() != primary
-                || holiday.getStandbyCount() != standby;
-        if (staffingChanged && holidays.hasCurrentPublishedRosterReference(id)) {
-            throw conflict("Published roster holiday date or staffing cannot be changed directly; create and publish a roster revision.");
-        }
         if (holidays.existsByHolidayDateAndIdNot(date, id)) {
             throw conflict("Holiday date already exists.");
         }
@@ -126,7 +168,26 @@ public class CalendarService {
         }
         auditHoliday("HOLIDAY_UPDATED", holiday.getId(), before,
                 "name=" + holiday.getName() + ";date=" + holiday.getHolidayDate() + ";status=" + holiday.getStatus(), caller);
+        rerunPublishedRoster(caller, holiday.getId(), assignmentMode, assignmentTeamId, manualEmployeeIds);
         return holiday;
+    }
+
+    @Transactional
+    public void delete(long id, String ifMatch, Authentication caller) {
+        requireManage(caller);
+        Holiday holiday = holidays.findByIdForUpdate(id)
+                .orElseThrow(() -> notFound("Holiday not found."));
+        version(ifMatch, holiday.getRowVersion());
+        String before = "name=" + holiday.getName() + ";date=" + holiday.getHolidayDate()
+                + ";status=" + holiday.getStatus();
+        holiday.update(holiday.getName(), holiday.getDescription(), holiday.getCategory(),
+                holiday.getHolidayDate(), holiday.getPrimaryCount(), holiday.getStandbyCount(),
+                holiday.getDutyWindowStart(), holiday.getDutyWindowEnd(),
+                Holiday.Status.CANCELLED, Instant.now(clock));
+        holidays.save(holiday);
+        auditHoliday("HOLIDAY_DELETED", holiday.getId(), before,
+                "status=CANCELLED", caller);
+        rerunPublishedRoster(caller);
     }
 
     public String importTemplateCsv() {
@@ -137,7 +198,7 @@ public class CalendarService {
 
     @Transactional(readOnly = true)
     public BulkImportPreview previewBulkImport(String csvContent, Authentication caller) {
-        requireManage(caller);
+        requireAdmin(caller);
         List<ParsedHolidayRow> parsed = parseAndValidateCsv(csvContent);
         int valid = (int) parsed.stream().filter(r -> "VALID".equals(r.validationStatus())).count();
         int duplicates = (int) parsed.stream().filter(r -> "DUPLICATE".equals(r.validationStatus())).count();
@@ -147,7 +208,7 @@ public class CalendarService {
 
     @Transactional
     public BulkImportResult commitBulkImport(String csvContent, String duplicateMode, Authentication caller) {
-        requireManage(caller);
+        requireAdmin(caller);
         String mode = (duplicateMode == null || duplicateMode.isBlank()) ? "SKIP" : duplicateMode.trim().toUpperCase(Locale.ROOT);
         if (!Set.of("SKIP", "UPDATE_EXISTING").contains(mode)) {
             throw new OrganizationService.OrganizationValidationException("duplicateMode must be SKIP or UPDATE_EXISTING.");
@@ -175,12 +236,6 @@ public class CalendarService {
                 Holiday existing = holidays.findByIdForUpdate(row.existingHolidayId()).orElse(null);
                 if (existing == null) {
                     skipped++;
-                    continue;
-                }
-                if (holidays.hasCurrentPublishedRosterReference(existing.getId())) {
-                    failed++;
-                    errors.add(new BulkImportError(row.rowNumber(), row.holidayName(), row.holidayDateRaw(),
-                            "Cannot overwrite a holiday referenced by a published roster."));
                     continue;
                 }
                 try {
@@ -212,6 +267,9 @@ public class CalendarService {
 
         auditHoliday("HOLIDAY_BULK_IMPORTED", null, null,
                 "created=" + created + ";updated=" + updated + ";skipped=" + skipped + ";failed=" + failed, caller);
+        if (created > 0 || updated > 0) {
+            rerunPublishedRoster(caller);
+        }
 
         String errorCsv = buildSafeErrorReportCsv(errors);
         return new BulkImportResult(created, updated, skipped, failed, createdIds, errors, errorCsv);
@@ -369,6 +427,65 @@ public class CalendarService {
         if (!authorization.hasOrganizationPermission(caller, "CALENDAR.MANAGE", false)) {
             throw new AccessDeniedException("Calendar management requires organization scope.");
         }
+    }
+
+    private void requireAdmin(Authentication caller) {
+        boolean admin = caller != null && caller.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        if (!admin || !authorization.hasOrganizationPermission(caller, "CALENDAR.MANAGE", true)) {
+            throw new AccessDeniedException("Bulk holiday upload requires organization-scoped Admin authority.");
+        }
+    }
+
+    private void rerunPublishedRoster(Authentication caller) {
+        if (rosterService == null) return;
+        rosterService.rerunAndPublishAfterHolidayChange(caller);
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.List<String> assignedEmployeeNames(long holidayId, Authentication caller) {
+        if (jdbc == null) return java.util.List.of();
+        java.util.List<String> names = jdbc.queryForList("""
+                select distinct coalesce(e.legacy_display_name,
+                    concat(trim(coalesce(e.first_name, '')), ' ', trim(coalesce(e.last_name, ''))))
+                from assignment a
+                join roster_version v on v.id = a.roster_version_id
+                join employee e on e.id = a.employee_id
+                where a.holiday_id = ? and v.version_status = 'PUBLISHED'
+                  and a.assignment_status = 'PUBLISHED'
+                order by 1
+                """, String.class, holidayId);
+        Long own = authorization.ownEmployeeId(caller);
+        if (!authorization.isOrganizationScoped(caller) && own == null) return java.util.List.of();
+        if (!authorization.isOrganizationScoped(caller)) {
+            java.util.List<String> ownNames = jdbc.queryForList("""
+                    select distinct coalesce(e.legacy_display_name,
+                        concat(trim(coalesce(e.first_name, '')), ' ', trim(coalesce(e.last_name, ''))))
+                    from assignment a
+                    join roster_version v on v.id = a.roster_version_id
+                    join employee e on e.id = a.employee_id
+                    where a.holiday_id = ? and v.version_status = 'PUBLISHED'
+                      and a.assignment_status = 'PUBLISHED' and a.employee_id = ?
+                    """, String.class, holidayId, own);
+            return ownNames.stream().filter(Objects::nonNull).map(String::trim)
+                    .filter(value -> !value.isEmpty()).toList();
+        }
+        return names.stream().filter(Objects::nonNull).map(String::trim)
+                .filter(value -> !value.isEmpty()).toList();
+    }
+
+    private void rerunPublishedRoster(Authentication caller, long holidayId,
+            String assignmentMode, Long assignmentTeamId, java.util.List<Long> manualEmployeeIds) {
+        if (rosterService == null) return;
+        java.util.Map<Long, java.util.List<Long>> manual =
+                "MANUAL".equalsIgnoreCase(assignmentMode) && manualEmployeeIds != null
+                        ? java.util.Map.of(holidayId, manualEmployeeIds.stream().distinct().toList())
+                        : java.util.Map.of();
+        java.util.Map<Long, Long> manualTeams =
+                "MANUAL".equalsIgnoreCase(assignmentMode) && assignmentTeamId != null
+                        ? java.util.Map.of(holidayId, assignmentTeamId)
+                        : java.util.Map.of();
+        rosterService.rerunAndPublishAfterHolidayChange(caller, manual, manualTeams);
     }
 
     private static void version(String supplied, long actual) {

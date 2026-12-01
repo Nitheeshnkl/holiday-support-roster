@@ -5,6 +5,44 @@ import { bindFormValidation, applyServerFieldErrors, clearServerFieldErrors } fr
 import { hasPermission, hasRole, hasScope } from '../../state/session-store.js';
 import { resolveIfMatch } from '../../api/client.js';
 import * as orgApi from '../../api/employees.js';
+import * as historyApi from '../../api/history.js';
+
+export async function renderMyAssignmentsPage({ container, session, signal }) {
+  const host = el('div', { className: 'stack' });
+  container.appendChild(host);
+  host.append(el('h1', { id: 'main-heading', tabindex: '-1' }, 'My Assignments'),
+    el('p', { className: 'muted' }, 'Your published holiday assignments.'));
+  host.appendChild(createSkeleton({ rows: 5, label: 'Loading your assignments…' }));
+  try {
+    const employeeId = session?.user?.employeeId;
+    if (!employeeId) throw new Error('No employee profile is associated with this account.');
+    const result = await historyApi.getDutyHistory({
+      employeeId,
+      dimension: 'EFFECTIVE_PUBLISHED_PRIMARY_CREDIT',
+      page: 0,
+      pageSize: 100,
+      signal,
+    });
+    clear(host);
+    host.append(el('h1', { id: 'main-heading', tabindex: '-1' }, 'My Assignments'),
+      el('p', { className: 'muted' }, 'Your published holiday assignments.'));
+    const items = result?.items || [];
+    if (!items.length) {
+      host.appendChild(el('p', { className: 'empty-state' }, 'You have no published assignments.'));
+      return;
+    }
+    for (const item of items) {
+      host.appendChild(el('article', { className: 'panel stack-sm' },
+        el('h2', {}, item.holidayName || 'Holiday'),
+        el('p', {}, item.assignmentDate || item.holidayDate || 'Date unavailable'),
+        el('p', { className: 'muted' }, item.assignmentStatus || 'Published')));
+    }
+  } catch (err) {
+    clear(host);
+    host.append(el('h1', { id: 'main-heading', tabindex: '-1' }, 'My Assignments'),
+      createAlert({ variant: 'error', title: 'Could not load assignments', message: err.message }));
+  }
+}
 
 export function resolveTeamLeadIfMatch(mode, assignment, collection) {
   if (mode === 'assign' || mode === 'replace') {

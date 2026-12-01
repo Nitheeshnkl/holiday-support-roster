@@ -113,6 +113,19 @@ public class SessionController {
         sessions.removeSessionInformation(oldSessionId);
         sessions.registerNewSession(newSessionId, authentication.getPrincipal());
     }
+    @PostMapping({"/api/v1/session/username/change", "/api/v2/session/username/change"})
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Transactional
+    public void changeUsername(
+            @Valid @RequestBody UsernameChangeInput input,
+            Authentication authentication,
+            HttpServletRequest request) {
+        var existingSession = request.getSession(false);
+        String oldSessionId = existingSession == null ? null : existingSession.getId();
+        passwordService.changeUsername(input.currentPassword(), input.newUsername(),
+                oldSessionId, authentication);
+        request.changeSessionId();
+    }
     @GetMapping({"/api/v1/session/me", "/api/v2/session/me"})
     public SessionView me(Authentication authentication, CsrfToken csrfToken) {
         var account = accounts.findByUsernameIgnoreCase(authentication.getName()).orElseThrow();
@@ -127,6 +140,8 @@ public class SessionController {
     }
     public record LoginInput(@NotBlank @Size(max = 255) String username, @NotBlank String password) { }
     public record PasswordChangeInput(@NotEmpty String currentPassword, @NotEmpty @Size(min = 12, max = 72) String newPassword) { }
+    public record UsernameChangeInput(@NotEmpty String currentPassword,
+                                      @NotBlank @Size(min = 3, max = 100) String newUsername) { }
     public record CurrentUser(Long id, Long employeeId, String displayName, List<String> roles, List<String> permissions, List<String> scopes) { }
     public record SessionView(CurrentUser user, String csrfToken,
                               HelpOnboardingService.OnboardingView onboarding) {

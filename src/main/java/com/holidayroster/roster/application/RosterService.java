@@ -140,6 +140,58 @@ public class RosterService {
         return period;
     }
 
+    @Transactional
+    public List<RosterVersion> rerunAndPublishAfterHolidayChange(Authentication actor) {
+        return rerunAndPublishAfterHolidayChange(actor, Map.of());
+    }
+
+    @Transactional
+    public List<RosterVersion> rerunAndPublishAfterHolidayChange(
+            Authentication actor, Map<Long, List<Long>> manualAssignments) {
+        return rerunAndPublishAfterHolidayChange(actor, manualAssignments, Map.of());
+    }
+
+    @Transactional
+    public List<RosterVersion> rerunAndPublishAfterHolidayChange(
+            Authentication actor, Map<Long, List<Long>> manualAssignments,
+            Map<Long, Long> manualTeamIds) {
+        requireOrganizationPermission(actor, "ROSTER.GENERATE");
+        List<RosterPeriod> candidates = periods.findAll().stream()
+                .filter(period -> period.getStatus() != RosterPeriod.Status.CLOSED)
+                .toList();
+        if (candidates.isEmpty()) {
+            List<Holiday> active = holidays.findAll().stream()
+                    .filter(holiday -> holiday.getStatus() == Holiday.Status.ACTIVE)
+                    .sorted(Comparator.comparing(Holiday::getHolidayDate))
+                    .toList();
+            if (active.isEmpty()) return List.of();
+            LocalDate start = active.getFirst().getHolidayDate();
+            LocalDate end = active.getLast().getHolidayDate();
+            String code;
+            int suffix = 1;
+            do {
+                code = "AUTO-" + String.format(java.util.Locale.ROOT, "%04d", suffix++);
+            } while (periods.existsByPeriodCodeIgnoreCase(code));
+            RosterPeriod created = createPeriod(code, "Automatic Roster", start, end,
+                    active.stream().map(Holiday::getId).toList(), true, actor);
+            candidates = List.of(created);
+        }
+
+        List<RosterVersion> published = new ArrayList<>();
+        for (RosterPeriod period : candidates) {
+            if (loadAssociatedActiveHolidays(period).isEmpty()) continue;
+            String key = "AUTO-" + java.util.UUID.randomUUID();
+            GenerationResult result = generate(period.getId(), key, null, null, actor,
+                    manualAssignments, manualTeamIds);
+            if (!result.unresolvedGaps().isEmpty()) continue;
+            RosterVersion version = publish(result.rosterVersion().getId(),
+                    "\"" + result.rosterVersion().getRowVersion() + "\"",
+                    "PUB-" + java.util.UUID.randomUUID(), actor);
+            published.add(version);
+        }
+        return published;
+    }
+
     @Transactional(readOnly = true)
     public PeriodDetail getPeriodDetail(long periodId, Authentication actor) {
         requireRosterRead(actor);
@@ -487,6 +539,22 @@ public class RosterService {
     @Transactional
     public GenerationResult generate(long periodId, String idempotencyKey, String requestedAlgorithm,
                                      String requestedPolicy, Authentication actor) {
+        return generate(periodId, idempotencyKey, requestedAlgorithm, requestedPolicy, actor, Map.of());
+    }
+
+    @Transactional
+    public GenerationResult generate(long periodId, String idempotencyKey, String requestedAlgorithm,
+                                     String requestedPolicy, Authentication actor,
+                                     Map<Long, List<Long>> manualAssignments) {
+        return generate(periodId, idempotencyKey, requestedAlgorithm, requestedPolicy,
+                actor, manualAssignments, Map.of());
+    }
+
+    @Transactional
+    public GenerationResult generate(long periodId, String idempotencyKey, String requestedAlgorithm,
+                                     String requestedPolicy, Authentication actor,
+                                     Map<Long, List<Long>> manualAssignments,
+                                     Map<Long, Long> manualTeamIds) {
         requireOrganizationPermission(actor, "ROSTER.GENERATE");
         validateIdempotencyKey(idempotencyKey);
         if (requestedPolicy != null && !requestedPolicy.equals(POLICY_VERSION)) {
@@ -598,12 +666,69 @@ public class RosterService {
         List<Assignment> generated = new ArrayList<>();
         Map<Long, Integer> assignedPrimaryByHoliday = new HashMap<>();
         Map<Long, Integer> assignedStandbyByHoliday = new HashMap<>();
+        Map<Long, Set<Long>> manualUsedByHoliday = new HashMap<>();
+        for (Map.Entry<Long, List<Long>> entry : manualAssignments.entrySet()) {
+            Holiday holiday = holidayById.get(entry.getKey());
+            if (holiday != null
+                    && entry.getValue() != null
+                    && entry.getValue().size() != holiday.getPrimaryCount() + holiday.getStandbyCount()) {
+                throw new OrganizationService.OrganizationValidationException(
+                        "Manual assignment must select exactly " + (holiday.getPrimaryCount() + holiday.getStandbyCount())
+                                + " employees for " + holiday.getName() + ".");
+            }
+        }
         for (int i = 0; i < work.size(); i++) {
-            Candidate selected = solution[i];
-            if (selected == null) continue;
             SlotWork slot = work.get(i);
+            Candidate selected = solution[i];
+            List<Long> manualIds = manualAssignments == null
+                    ? List.of() : manualAssignments.get(slot.holiday().getId());
+            if (manualIds != null && !manualIds.isEmpty()) {
+                int manualIndex = slot.slot().getSlotType() == RosterSlot.Type.PRIMARY
+                        ? slot.slot().getSlotNumber() - 1
+                        : slot.holiday().getPrimaryCount() + slot.slot().getSlotNumber() - 1;
+                if (manualIndex < manualIds.size()) {
+                    Employee manualEmployee = employees.findById(manualIds.get(manualIndex))
+                            .orElseThrow(() -> new OrganizationService.OrganizationValidationException(
+                                    "A selected manual employee could not be found."));
+                    Long selectedTeamId = manualTeamIds.get(slot.holiday().getId());
+                    if (selectedTeamId != null) {
+                        if (!authorization.isOrganizationScoped(actor)
+                                && !authorization.teamScopes(actor).contains(selectedTeamId)) {
+                            throw new AccessDeniedException("The selected team is outside your permitted scope.");
+                        }
+                        boolean inTeam = memberships.findEffectiveOn(slot.holiday().getHolidayDate()).stream()
+                                .anyMatch(m -> m.getEmployeeId().equals(manualEmployee.getId())
+                                        && m.getTeamId().equals(selectedTeamId));
+                        if (!inTeam) {
+                            throw new OrganizationService.OrganizationValidationException(
+                                    "The manually selected employee is not in the selected team.");
+                        }
+                    }
+                    validateEligibility(manualEmployee, slot.holiday().getHolidayDate());
+                    if (isUnavailable(manualEmployee.getId(), slot.holiday().getHolidayDate())) {
+                        throw new OrganizationService.OrganizationValidationException(
+                                "A manually selected employee is unavailable on " + slot.holiday().getHolidayDate() + ".");
+                    }
+                    selected = new Candidate(manualEmployee,
+                            memberships.findEffectiveOn(slot.holiday().getHolidayDate()).stream()
+                                    .filter(m -> m.getEmployeeId().equals(manualEmployee.getId()))
+                                    .map(TeamMembership::getTeamId).findFirst().orElse(null),
+                            credits.getOrDefault(manualEmployee.getId(), 0L),
+                            lastDates.get(manualEmployee.getId()));
+                    if (!manualUsedByHoliday.computeIfAbsent(slot.holiday().getId(), ignored -> new HashSet<>())
+                            .add(manualEmployee.getId())) {
+                        throw new OrganizationService.OrganizationValidationException(
+                                "The same employee cannot occupy more than one slot for " + slot.holiday().getName() + ".");
+                    }
+                }
+            }
+            if (selected == null) continue;
             generated.add(new Assignment(slot.slot().getId(), version.getId(), slot.holiday().getId(),
-                    selected.employee().getId(), Assignment.Origin.AUTO, null, run.getId(), null, now));
+                    selected.employee().getId(),
+                    manualIds != null && !manualIds.isEmpty() ? Assignment.Origin.MANUAL : Assignment.Origin.AUTO,
+                    manualIds != null && !manualIds.isEmpty() ? actorAccount.getId() : null,
+                    run.getId(), null,
+                    manualIds != null && !manualIds.isEmpty() ? "Direct holiday assignment" : null, now));
             if (slot.slot().getSlotType() == RosterSlot.Type.PRIMARY) {
                 assignedPrimaryByHoliday.merge(slot.holiday().getId(), 1, Integer::sum);
             } else {
@@ -845,6 +970,63 @@ public class RosterService {
         appendAudit(actor, "ROSTER_ASSIGNMENT_UPDATED", "ASSIGNMENT", assignment.getId(),
                 "employeeId=" + oldEmployeeId, "employeeId=" + employeeId + "; reason=" + reason.trim());
         return assignment;
+    }
+
+    @Transactional
+    public RosterVersion directReplaceAssignment(long publishedAssignmentId, long replacementEmployeeId,
+                                                  String reason, Authentication actor) {
+        requireOrganizationPermission(actor, "ROSTER.MANUAL_ASSIGN");
+        if (reason == null || reason.isBlank() || reason.length() > 1000) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "A direct replacement reason of at most 1000 characters is required.");
+        }
+        Assignment original = assignments.findByIdForUpdate(publishedAssignmentId)
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Published assignment not found."));
+        RosterVersion source = versions.findById(original.getRosterVersionId())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Roster version not found."));
+        if (source.getStatus() != RosterVersion.Status.PUBLISHED
+                || original.getStatus() != Assignment.Status.PUBLISHED) {
+            throw new OrganizationService.InvalidOrganizationState(
+                    "Direct replacement requires an assignment in the current published roster.");
+        }
+        RosterPeriod period = periods.findById(source.getRosterPeriodId())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Roster period not found."));
+        LocalDate holidayDate = snapshotDate(source.getId(), original.getHolidayId());
+        Employee replacement = employees.findById(replacementEmployeeId)
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Replacement employee not found."));
+        validateEligibility(replacement, holidayDate);
+        if (isUnavailable(replacementEmployeeId, holidayDate)) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "The replacement employee is unavailable on this holiday.");
+        }
+
+        RosterSlot originalSlot = slots.findById(original.getRosterSlotId())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Assignment slot not found."));
+        GenerationResult generated = generate(period.getId(),
+                "DIRECT-" + java.util.UUID.randomUUID(), null, null, actor);
+        if (!generated.unresolvedGaps().isEmpty()) {
+            throw new OrganizationService.InvalidOrganizationState(
+                    "The replacement could not be published because roster generation left staffing gaps.");
+        }
+        RosterSlot draftSlot = slots.findByRosterVersionIdAndHolidayIdAndSlotTypeAndSlotNumber(
+                        generated.rosterVersion().getId(), original.getHolidayId(),
+                        originalSlot.getSlotType(), originalSlot.getSlotNumber())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Replacement roster slot not found."));
+        Assignment draftAssignment = assignments
+                .findByRosterVersionIdAndRosterSlotId(generated.rosterVersion().getId(), draftSlot.getId())
+                .stream().findFirst()
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Replacement assignment not found."));
+        updateDraftAssignment(generated.rosterVersion().getId(), draftAssignment.getId(),
+                replacementEmployeeId, reason, "\"" + generated.rosterVersion().getRowVersion() + "\"", actor);
+        RosterVersion changedDraft = versions.findById(generated.rosterVersion().getId())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Draft roster version not found."));
+        RosterVersion published = publish(generated.rosterVersion().getId(),
+                "\"" + changedDraft.getRowVersion() + "\"",
+                "REPLACE-" + java.util.UUID.randomUUID(), actor);
+        appendAudit(actor, "DIRECT_REPLACEMENT_COMPLETED", "ASSIGNMENT", published.getId(),
+                "employeeId=" + original.getEmployeeId(),
+                "employeeId=" + replacementEmployeeId + "; reason=" + reason.trim());
+        return published;
     }
 
     @Transactional(readOnly = true)
@@ -1096,9 +1278,20 @@ public class RosterService {
                 || !employee.isRotationEligibleOn(date)) {
             throw new OrganizationService.OrganizationValidationException("Assigned employee is not active and rotation-eligible on the holiday date.");
         }
+        if (isConfiguredNonWorkingDay(date)) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "Sundays and second/fourth Saturdays are non-working days.");
+        }
         if (isAdminEmployee(employee.getId(), date)) {
             throw new OrganizationService.OrganizationValidationException("Administrators are excluded from Primary and Standby duty assignments.");
         }
+    }
+
+    private static boolean isConfiguredNonWorkingDay(LocalDate date) {
+        if (date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) return true;
+        if (date.getDayOfWeek() != java.time.DayOfWeek.SATURDAY) return false;
+        int saturdayOfMonth = ((date.getDayOfMonth() - 1) / 7) + 1;
+        return saturdayOfMonth == 2 || saturdayOfMonth == 4;
     }
 
     private boolean isAdminEmployee(long employeeId, LocalDate date) {

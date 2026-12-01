@@ -100,6 +100,10 @@ public class UserAccount {
         this.email = required(email, "email", 254).toLowerCase(Locale.ROOT);
         this.updatedAtUtc = Objects.requireNonNull(now, "now");
     }
+    public void changeUsername(String username, Instant now) {
+        this.username = required(username, "username", 100);
+        this.updatedAtUtc = Objects.requireNonNull(now, "now");
+    }
     public void activate(String encodedPassword, Instant now) {
         this.passwordHash = required(encodedPassword, "passwordHash", 255);
         this.status = Status.ACTIVE;

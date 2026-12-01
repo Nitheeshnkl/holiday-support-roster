@@ -164,6 +164,18 @@ public class RosterController {
         return ResponseEntity.ok().eTag("\"" + version.getRowVersion() + "\"").body(VersionView.from(version));
     }
 
+    @PostMapping({"/api/v1/assignments/{assignmentId}/replace", "/api/v2/assignments/{assignmentId}/replace"})
+    public ResponseEntity<VersionView> directReplace(
+            @PathVariable long assignmentId,
+            @Valid @RequestBody DirectReplacementInput input,
+            Authentication authentication) {
+        RosterVersion version = service.directReplaceAssignment(
+                assignmentId, input.replacementEmployeeId(), input.reason(), authentication);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .eTag("\"" + version.getRowVersion() + "\"")
+                .body(VersionView.from(version));
+    }
+
     public record RosterRevisionInput(@NotBlank @Size(min = 1, max = 1000) String reason,
                                       @NotNull List<RevisionChangeInput> changes) { }
     public record RevisionChangeInput(@NotNull Long holidayId,
@@ -190,6 +202,8 @@ public class RosterController {
                                        @Min(1) int slotNumber, @NotNull Long employeeId,
                                        @NotBlank @Size(max = 1000) String reason) { }
     public record AssignmentChangeInput(@NotNull Long employeeId, @NotBlank @Size(max = 1000) String reason) { }
+    public record DirectReplacementInput(@NotNull Long replacementEmployeeId,
+                                         @NotBlank @Size(max = 1000) String reason) { }
     public record CandidateList(List<RosterService.EmployeeCandidate> items, PageMeta page) { }
     public record RosterPeriodList(List<PeriodView> items, PageMeta page) { }
     public record PeriodView(Long id, String periodCode, String periodName, LocalDate startDate,
@@ -199,10 +213,11 @@ public class RosterController {
                     period.getStartDate(), period.getEndDate(), period.getStatus().name(), period.getRowVersion());
         }
     }
-    public record VersionView(Long id, int versionNumber, String status, long rowVersion, Long parentVersionId) {
+    public record VersionView(Long id, int versionNumber, String status, long rowVersion, Long parentVersionId,
+                              String rosterCode) {
         static VersionView from(RosterVersion version) {
             return new VersionView(version.getId(), version.getVersionNumber(), version.getStatus().name(),
-                    version.getRowVersion(), version.getParentVersionId());
+                    version.getRowVersion(), version.getParentVersionId(), version.getRosterCode());
         }
     }
     public record GenerationResultView(Long generationRunId, VersionView rosterVersion, String feasibilitySummary,

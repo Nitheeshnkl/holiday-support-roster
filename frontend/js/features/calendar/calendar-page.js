@@ -166,7 +166,7 @@ export async function renderCalendarPage({ container, query, session, navigate, 
           kind: 'HOLIDAY',
           date: h.holidayDate,
           title: h.name,
-          subtitle: `Primary ${h.primaryCount} · Standby ${h.standbyCount}`,
+          subtitle: `Assigned: ${(h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'Not yet assigned'} · Primary ${h.primaryCount ?? 0} · Standby ${h.standbyCount ?? 0}`,
           status: h.status || 'ACTIVE',
           raw: h,
         });

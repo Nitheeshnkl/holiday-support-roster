@@ -10,6 +10,7 @@ import {
   hasAnyPermission,
   hasPermission,
   hasScope,
+  hasRole,
   setPendingReturnTo,
   setSession,
   setUnreadCount,
@@ -28,7 +29,7 @@ import {
 } from './features/auth/auth-pages.js';
 import { renderDashboardPage } from './features/dashboard/dashboard-page.js';
 import { renderCalendarPage } from './features/calendar/calendar-page.js';
-import { renderTeamLeadAssignmentsPage } from './features/organization/team-lead-page.js';
+import { renderTeamLeadAssignmentsPage, renderMyAssignmentsPage } from './features/organization/team-lead-page.js';
 import {
   renderApprovalGrantsPage,
   renderEmployeeDetailPage,
@@ -80,8 +81,9 @@ const ROUTES = [
   { path: '/unavailable', allowAnySession: true, title: 'Unavailable', render: (ctx) => renderStatusNoticePage({ ...ctx, mode: 'unavailable', isAuthenticated: Boolean(ctx.session) }) },
 
   { path: '/', title: 'Overview', breadcrumbs: () => [{ label: 'Overview', path: '/' }], render: renderDashboardPage },
-  { path: '/calendar', title: 'Schedule Calendar', check: () => hasAnyPermission(['ROSTER.READ', 'CALENDAR.READ']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Schedule Calendar' }], render: renderCalendarPage },
+  { path: '/calendar', title: 'Calendar', check: () => hasAnyPermission(['ROSTER.READ', 'CALENDAR.READ']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Calendar' }], render: renderCalendarPage },
   { path: '/account', title: 'Account & Security', breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Account & Security' }], render: renderAccountSecurityPage },
+  { path: '/my-assignments', title: 'My Assignments', check: () => (hasRole('TEAM_LEAD') || hasRole('MEMBER')) && hasScope('OWN'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'My Assignments' }], render: renderMyAssignmentsPage },
 
   { path: '/availability', title: 'My availability', check: () => hasAnyPermission(['AVAILABILITY.MANAGE_OWN', 'AVAILABILITY.READ', 'AVAILABILITY.MANAGE_ON_BEHALF']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'My availability' }], render: renderAvailabilityPage },
   { path: '/availability/:availabilityId', title: 'Availability detail', check: () => hasAnyPermission(['AVAILABILITY.MANAGE_OWN', 'AVAILABILITY.READ', 'AVAILABILITY.MANAGE_ON_BEHALF']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'My availability', path: '/availability' }, { label: 'Record' }], render: renderAvailabilityDetailPage },
@@ -94,27 +96,16 @@ const ROUTES = [
   { path: '/employees/new', title: 'Add employee', check: () => hasPermission('ORG.USER.MANAGE') && hasScope('ORG'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'People & Teams', path: '/employees' }, { label: 'New' }], render: renderEmployeeFormPage },
   { path: '/employees/:employeeId', title: 'Person details', check: () => hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM') || hasScope('OWN')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'People & Teams', path: '/employees' }, { label: 'Details' }], render: renderEmployeeDetailPage },
   { path: '/employees/:employeeId/edit', title: 'Edit person', check: () => hasPermission('ORG.USER.MANAGE') && hasScope('ORG'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'People & Teams', path: '/employees' }, { label: 'Edit' }], render: renderEmployeeFormPage },
-  { path: '/teams', title: 'Teams', check: () => hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'People & Teams', path: '/employees' }, { label: 'Teams' }], render: renderTeamsPage },
+  { path: '/teams', title: 'Team allocation', check: () => hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'People & Teams', path: '/employees' }, { label: 'Team allocation' }], render: renderTeamsPage },
   { path: '/teams/:teamId/team-leads', title: 'Team Lead history', check: () => hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Teams', path: '/teams' }, { label: 'Team Lead history' }], render: renderTeamLeadAssignmentsPage },
-  { path: '/authority/grants', title: 'Approval Authority', check: () => hasPermission('ORG.AUTHORITY.MANAGE') && hasScope('ORG'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Approval Authority' }], render: renderApprovalGrantsPage },
+  { path: '/authority/grants', title: 'Unavailable', allowAnySession: true, breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Unavailable' }], render: (ctx) => renderStatusNoticePage({ ...ctx, mode: 'unavailable', isAuthenticated: Boolean(ctx.session) }) },
 
-  { path: '/roster', title: 'Schedules', check: () => hasPermission('ROSTER.READ'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Schedules' }], render: renderRosterPeriodsPage },
-  { path: '/roster/:periodId', title: 'Schedule overview', check: () => hasPermission('ROSTER.READ'), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Schedules', path: '/roster' }, { label: `Period #${p.periodId}` }], render: renderRosterOverviewPage },
-  { path: '/roster/:periodId/draft', title: 'Draft review', check: () => hasPermission('ROSTER.READ'), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Schedules', path: '/roster' }, { label: `Period #${p.periodId}`, path: `/roster/${p.periodId}` }, { label: 'Draft review' }], render: (ctx) => renderRosterOverviewPage({ ...ctx, query: new URLSearchParams({ status: 'DRAFT' }) }) },
-  { path: '/roster/:periodId/generate', title: 'Generate draft', check: () => hasPermission('ROSTER.GENERATE'), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Schedules', path: '/roster' }, { label: `Period #${p.periodId}`, path: `/roster/${p.periodId}` }, { label: 'Generate draft' }], render: renderGenerateRosterPage },
-  { path: '/roster/:periodId/history', title: 'Version history', check: () => hasPermission('ROSTER.READ'), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Schedules', path: '/roster' }, { label: `Period #${p.periodId}`, path: `/roster/${p.periodId}` }, { label: 'History' }], render: renderRosterHistoryPage },
-  { path: '/roster/:periodId/versions/:versionId/assign', title: 'Manual assignment', check: () => hasPermission('ROSTER.MANUAL_ASSIGN'), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Schedules', path: '/roster' }, { label: `Period #${p.periodId}`, path: `/roster/${p.periodId}` }, { label: 'Assign slot' }], render: renderManualAssignPage },
-  { path: '/roster/:periodId/versions/:versionId/publish', title: 'Publish schedule', check: () => hasPermission('ROSTER.PUBLISH'), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Schedules', path: '/roster' }, { label: `Period #${p.periodId}`, path: `/roster/${p.periodId}` }, { label: 'Publish' }], render: renderPublishRosterPage },
+  { path: '/roster', title: 'Rosters', check: () => hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Rosters' }], render: renderRosterPeriodsPage },
+  { path: '/roster/:periodId', title: 'Roster', check: () => hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER')), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Rosters', path: '/roster' }, { label: `Roster #${p.periodId}` }], render: renderRosterOverviewPage },
+  { path: '/duty-history', title: 'Work History', check: () => hasPermission('DUTY.REPORT.READ') && (hasScope('ORG') || hasScope('TEAM')) && (hasRole('ADMIN') || hasRole('MANAGER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Work History' }], render: renderDutyHistoryPage },
+  { path: '/handover', title: 'Handover', check: () => hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE']) && (hasRole('TEAM_LEAD') || hasRole('MEMBER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Handover' }], render: renderHandoverListPage },
+  { path: '/handover/:handoverId', title: 'Handover detail', check: () => hasPermission('HANDOVER.READ') && (hasRole('TEAM_LEAD') || hasRole('MEMBER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Handover', path: '/handover' }, { label: 'Detail' }], render: renderHandoverDetailPage },
 
-  { path: '/replacements', title: 'Requests', check: () => hasAnyPermission(['REPLACEMENT.READ', 'REPLACEMENT.REQUEST_OWN', 'REPLACEMENT.APPROVE']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Requests' }], render: renderReplacementListPage },
-  { path: '/replacements/new', title: 'Report unavailability', check: () => hasPermission('REPLACEMENT.REQUEST_OWN'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Requests', path: '/replacements' }, { label: 'Report unavailability' }], render: renderCreateReplacementPage },
-  { path: '/replacements/:requestId', title: 'Request detail', check: () => hasAnyPermission(['REPLACEMENT.READ', 'REPLACEMENT.REQUEST_OWN', 'REPLACEMENT.APPROVE']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Requests', path: '/replacements' }, { label: 'Detail' }], render: renderReplacementDetailPage },
-
-  { path: '/standby', title: 'Backup & Standby', check: () => hasAnyPermission(['ROSTER.READ', 'STANDBY.ACTIVATE']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Backup & Standby' }], render: renderStandbyPage },
-  { path: '/duty-history', title: 'Work History', check: () => hasPermission('DUTY.REPORT.READ') && (hasScope('ORG') || hasScope('TEAM') || hasScope('OWN')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Work History' }], render: renderDutyHistoryPage },
-
-  { path: '/handover', title: 'Shift Notes', check: () => hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Shift Notes' }], render: renderHandoverListPage },
-  { path: '/handover/:handoverId', title: 'Shift note detail', check: () => hasPermission('HANDOVER.READ'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Shift Notes', path: '/handover' }, { label: 'Note' }], render: renderHandoverDetailPage },
 
   { path: '/notifications', title: 'Notifications', check: () => hasPermission('NOTIFICATION.READ'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Notifications' }], render: renderNotificationsPage },
   { path: '/help', title: 'Help Centre', check: () => hasAnyPermission(['HELP.READ', 'HELP.MANAGE']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Help Centre' }], render: renderHelpCentrePage },
