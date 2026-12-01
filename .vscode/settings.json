@@ -1,3 +1,4 @@
 {
-    "workbench.editor.preferHistoryBasedLanguageDetection": true
+    "workbench.editor.preferHistoryBasedLanguageDetection": true,
+    "java.compile.nullAnalysis.mode": "automatic"
 }

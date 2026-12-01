@@ -21,6 +21,8 @@ public interface EmployeeRepository extends Repository<Employee, Long> {
     java.util.List<Employee> findByStatus(Employee.Status status);
     Page<Employee> findByIdInAndStatus(Collection<Long> ids, Employee.Status status, Pageable pageable);
     Optional<Employee> findByIdAndStatus(Long id, Employee.Status status);
+    Optional<Employee> findByWorkEmailIgnoreCase(String workEmail);
+    Optional<Employee> findByEmployeeCodeIgnoreCase(String employeeCode);
     boolean existsByEmployeeCodeIgnoreCase(String employeeCode);
     boolean existsByWorkEmailIgnoreCase(String workEmail);
     @Query("select count(e) from Employee e where e.status = com.holidayroster.organization.domain.Employee.Status.ACTIVE and e.rotationEligibleFrom is not null and e.rotationEligibleFrom <= :date and (e.rotationEligibleTo is null or e.rotationEligibleTo >= :date)")

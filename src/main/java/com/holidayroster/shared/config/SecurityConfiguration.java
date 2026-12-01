@@ -114,7 +114,8 @@ public class SecurityConfiguration {
                                 .maxAgeInSeconds(31_536_000)))
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST_PATHS).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v2/session/csrf", "/api/v1/session/csrf").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v2/session/csrf", "/api/v1/session/csrf",
+                                "/api/v2/session/dev-accounts", "/api/v1/session/dev-accounts").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions

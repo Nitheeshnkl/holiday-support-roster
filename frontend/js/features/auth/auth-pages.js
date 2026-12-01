@@ -42,6 +42,7 @@ export function renderLoginPage({ container, navigate, onAuthenticated, reasonMe
     );
   }
 
+  const devAccountsHost = el('div', { className: 'stack-sm' });
   const submitBtn = el('button', { type: 'submit', className: 'btn btn-primary' }, 'Sign in');
 
   const form = el(
@@ -73,6 +74,7 @@ export function renderLoginPage({ container, navigate, onAuthenticated, reasonMe
       el('a', { href: '/forgot-password', dataset: { route: 'true' } }, 'Forgot password?'),
       el('a', { href: '/activate', dataset: { route: 'true' } }, 'Activate invited account')
     ),
+    devAccountsHost,
     getConfig().mockMode
       ? el(
           'details',
@@ -112,6 +114,43 @@ export function renderLoginPage({ container, navigate, onAuthenticated, reasonMe
     children: form,
     navigate,
   });
+
+  if (!getConfig().mockMode) {
+    sessionApi.getDevTestAccounts({ signal }).then((res) => {
+      if (signal?.aborted || !res?.enabled || !Array.isArray(res.accounts) || !res.accounts.length) return;
+      devAccountsHost.appendChild(
+        el(
+          'details',
+          { className: 'panel stack-sm', open: true },
+          el('summary', {}, 'Development test accounts (local dev only)'),
+          el(
+            'ul',
+            { className: 'stack-sm' },
+            res.accounts.map((acct) =>
+              el(
+                'li',
+                { className: 'cluster' },
+                el('strong', {}, acct.role),
+                el('span', { className: 'mono' }, acct.email),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-secondary btn-sm',
+                    onClick: () => {
+                      form.elements.namedItem('username').value = acct.email;
+                      form.elements.namedItem('password').value = acct.password;
+                    },
+                  },
+                  'Fill'
+                )
+              )
+            )
+          )
+        )
+      );
+    });
+  }
 
   bindFormValidation(form, {
     signal,

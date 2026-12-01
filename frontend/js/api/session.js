@@ -58,6 +58,18 @@ export function requestPasswordReset(input) {
   });
 }
 
+export async function getDevTestAccounts({ signal } = {}) {
+  try {
+    return await apiRequest('/session/dev-accounts', {
+      method: 'GET',
+      signal,
+      skipUnauthorizedRedirect: true,
+    });
+  } catch {
+    return { enabled: false, accounts: [] };
+  }
+}
+
 export async function resetPassword(input) {
   const result = await apiRequest('/password-resets', {
     method: 'POST',
