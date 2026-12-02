@@ -234,10 +234,11 @@ class MySqlPersistenceIntegrationTest {
         var applied = Arrays.stream(flyway.info().applied())
                 .filter(migration -> migration.getVersion() != null)
                 .toList();
-        assertThat(applied).hasSize(27);
+        assertThat(applied).hasSize(28);
         assertThat(applied).extracting(migration -> migration.getVersion().getVersion())
                 .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
-                        "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27");
+                        "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26",
+                        "27", "28");
         assertThat(applied).allSatisfy(migration -> assertThat(migration.getState()).isEqualTo(MigrationState.SUCCESS));
 
         assertTableExists("audit_event");
@@ -270,6 +271,7 @@ class MySqlPersistenceIntegrationTest {
         assertTableExists("user_role_assignment");
         assertTableExists("holiday");
         assertTableExists("availability_record");
+        assertTableExists("roster_period_holiday");
         assertIndexExists("audit_event", "ix_audit_event_target_time");
         assertIndexExists("notification_outbox", "uk_notification_outbox_event_key");
         assertIndexExists("notification_delivery", "uk_notification_delivery_attempt");
@@ -282,6 +284,7 @@ class MySqlPersistenceIntegrationTest {
         assertThat(columnIsNullable("team_lead_assignment", "assigned_by_user_account_id")).isTrue();
         assertThat(columnExists("team_lead_assignment", "row_version")).isTrue();
         assertThat(columnIsNullable("employee", "work_email")).isFalse();
+        assertThat(columnIsNullable("employee", "employment_start_date")).isTrue();
         assertThat(columnLength("team", "team_name")).isEqualTo(160);
         assertConstraintExists("availability_record", "ck_availability_dates");
         assertIndexExists("availability_record", "ix_availability_employee_interval");
@@ -657,7 +660,7 @@ class MySqlPersistenceIntegrationTest {
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM app_role WHERE role_code = 'EMPLOYEE'",
                 Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM app_role", Integer.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM app_role", Integer.class)).isEqualTo(4);
         assertThat(jdbc.queryForObject("""
                 SELECT COUNT(*) FROM role_permission rp
                 LEFT JOIN app_role r ON r.id = rp.role_id
@@ -681,11 +684,13 @@ class MySqlPersistenceIntegrationTest {
                 accountAuthorities.effectivePermissionCodes(memberAccount.getId(), today);
         assertThat(memberPermissions).contains("HANDOVER.READ", "DUTY.REPORT.READ")
                 .doesNotContain("ORG.TEAM_LEAD.MANAGE", "ORG.AUTHORITY.MANAGE");
+        assertThat(memberPermissions).contains("AVAILABILITY.READ");
 
         List<String> administratorPermissions =
                 accountAuthorities.effectivePermissionCodes(adminAccountId, today);
         assertThat(administratorPermissions).contains(
                 "ORG.TEAM_LEAD.MANAGE", "ORG.AUTHORITY.MANAGE", "HANDOVER.READ");
+        assertThat(administratorPermissions).doesNotContain("STANDBY.ACTIVATE");
         var resolvedAdmin = new UsernamePasswordAuthenticationToken(adminUsername, "n/a",
                 java.util.stream.Stream.concat(
                         administratorPermissions.stream().map(SimpleGrantedAuthority::new),
@@ -711,6 +716,15 @@ class MySqlPersistenceIntegrationTest {
                 .doesNotContain("ORG.TEAM_LEAD.MANAGE", "ORG.AUTHORITY.MANAGE");
         assertThat(authorization.hasOrganizationPermission(
                 resolvedLead, "ORG.TEAM_LEAD.MANAGE", true)).isFalse();
+
+        long managerEmployeeId = insertEmployee("G-" + suffix.substring(0, 8), "Manager",
+                suffix + "g@example.test", created);
+        long managerAccountId = insertAccount(managerEmployeeId, "seed-manager-" + suffix,
+                suffix + "g-account@example.test", created);
+        assignRole(managerAccountId, adminAccountId, "MANAGER", today, created);
+        List<String> managerPermissions = accountAuthorities.effectivePermissionCodes(managerAccountId, today);
+        assertThat(managerPermissions).contains(
+                "ORG.USER.READ", "REPLACEMENT.APPROVE", "HANDOVER.READ", "AVAILABILITY.READ");
     }
 
     @Test

@@ -42,7 +42,7 @@ public class Employee {
     @NotBlank @Email @Size(max = 254)
     @Column(name = "work_email", nullable = false, length = 254)
     private String workEmail;
-    @Column(name = "employment_start_date", nullable = false)
+    @Column(name = "employment_start_date")
     private LocalDate employmentStartDate;
     @Column(name = "employment_end_date")
     private LocalDate employmentEndDate;
