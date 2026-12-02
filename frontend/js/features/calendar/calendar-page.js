@@ -9,6 +9,7 @@ import * as holidaysApi from '../../api/holidays.js';
 import * as availabilityApi from '../../api/availability.js';
 import * as employeesApi from '../../api/employees.js';
 import { isAbortError } from '../../api/errors.js';
+import { formatEnumLabel } from '../../utils/format.js';
 
 const VIEWS = [
   { id: 'month', label: 'Month' },
@@ -124,8 +125,7 @@ export async function renderCalendarPage({ container, query, session, navigate, 
         ...(holidaysRes?.items || []),
         ...(recurringRes?.items || []).map((item) => ({
           id: `recurring-${item.holidayDate}`,
-          name: item.classification.replaceAll('_', ' ').toLowerCase()
-            .replace(/^\w/, (letter) => letter.toUpper()),
+          name: formatEnumLabel(item.classification),
           holidayDate: item.holidayDate,
           recurringClassification: item.classification,
           primaryCount: 0,

@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import java.util.Collection;
+import java.util.List;
 
 public interface EmployeeRepository extends Repository<Employee, Long> {
     <S extends Employee> S save(S entity);
@@ -25,6 +26,10 @@ public interface EmployeeRepository extends Repository<Employee, Long> {
     Optional<Employee> findByEmployeeCodeIgnoreCase(String employeeCode);
     boolean existsByEmployeeCodeIgnoreCase(String employeeCode);
     boolean existsByWorkEmailIgnoreCase(String workEmail);
+    @Query("select upper(e.employeeCode) from Employee e where upper(e.employeeCode) in :codes")
+    List<String> findExistingEmployeeCodes(@Param("codes") Collection<String> codes);
+    @Query("select lower(e.workEmail) from Employee e where lower(e.workEmail) in :emails")
+    List<String> findExistingEmployeeEmails(@Param("emails") Collection<String> emails);
     @Query("""
             select e from Employee e
             where (:active is null or (:active = true and e.status = com.holidayroster.organization.domain.Employee.Status.ACTIVE)

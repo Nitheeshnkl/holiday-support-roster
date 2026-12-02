@@ -3,6 +3,7 @@ package com.holidayroster.calendar.infrastructure;
 import com.holidayroster.calendar.domain.Holiday;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.*;
@@ -14,6 +15,7 @@ public interface HolidayRepository extends JpaRepository<Holiday, Long> {
     List<Holiday> findByStatusAndHolidayDateBetweenOrderByHolidayDateAsc(Holiday.Status status, LocalDate from, LocalDate to);
     List<Holiday> findByIdInAndStatusOrderByHolidayDateAsc(List<Long> ids, Holiday.Status status);
     Optional<Holiday> findByHolidayDate(LocalDate holidayDate);
+    List<Holiday> findByHolidayDateIn(Collection<LocalDate> holidayDates);
     boolean existsByHolidayDateAndIdNot(LocalDate date, Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

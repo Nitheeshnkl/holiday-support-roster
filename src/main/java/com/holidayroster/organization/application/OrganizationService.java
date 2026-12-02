@@ -257,6 +257,9 @@ public class OrganizationService {
         if (lines.size() < 2) {
             throw validation("CSV must include a header row and at least one employee row.");
         }
+        if (lines.size() > 5001) {
+            throw validation("CSV contains more than 5000 rows; split the file into smaller imports.");
+        }
         List<String> headers = parseCsvLine(lines.getFirst()).stream()
                 .map(header -> header.trim().toLowerCase(Locale.ROOT)).toList();
         Map<String, Integer> columns = new HashMap<>();
@@ -267,12 +270,45 @@ public class OrganizationService {
             }
         }
 
+        List<List<String>> csvRows = lines.subList(1, lines.size()).stream()
+                .map(OrganizationService::parseCsvLine).toList();
+        Set<String> requestedCodes = new HashSet<>();
+        Set<String> requestedEmails = new HashSet<>();
+        Set<String> requestedTeamCodes = new HashSet<>();
+        for (List<String> values : csvRows) {
+            String code = csvValue(values, columns.get("employee_code"));
+            String email = csvValue(values, columns.get("email"));
+            if (!code.isBlank()) requestedCodes.add(code.toUpperCase(Locale.ROOT));
+            if (!email.isBlank()) requestedEmails.add(email.toLowerCase(Locale.ROOT));
+
+            String role = csvValue(values, columns.get("role")).toUpperCase(Locale.ROOT);
+            if ("MEMBER".equals(role)) {
+                String teamCode = csvValue(values, columns.get("team_code"));
+                if (!teamCode.isBlank()) requestedTeamCodes.add(teamCode.toUpperCase(Locale.ROOT));
+            } else if ("TEAM_LEAD".equals(role)) {
+                String teamCodes = csvValue(values, columns.get("team_lead_team_codes"));
+                for (String teamCode : teamCodes.split("[|;]")) {
+                    if (!teamCode.isBlank()) requestedTeamCodes.add(teamCode.trim().toUpperCase(Locale.ROOT));
+                }
+            }
+        }
+
+        Set<String> existingCodes = requestedCodes.isEmpty() ? Set.of()
+                : new HashSet<>(employees.findExistingEmployeeCodes(requestedCodes));
+        Set<String> existingEmails = requestedEmails.isEmpty() ? Set.of()
+                : new HashSet<>(employees.findExistingEmployeeEmails(requestedEmails));
+        Map<String, Team> teamsByCode = new HashMap<>();
+        if (!requestedTeamCodes.isEmpty()) {
+            teams.findByNormalizedCodeIn(requestedTeamCodes).forEach(team ->
+                    teamsByCode.put(team.getCode().toUpperCase(Locale.ROOT), team));
+        }
+
         Set<String> seenCodes = new HashSet<>();
         Set<String> seenEmails = new HashSet<>();
         List<EmployeeBulkImportRow> rows = new ArrayList<>();
         for (int i = 1; i < lines.size(); i++) {
             int rowNumber = i + 1;
-            List<String> values = parseCsvLine(lines.get(i));
+            List<String> values = csvRows.get(i - 1);
             String code = csvValue(values, columns.get("employee_code"));
             String firstName = csvValue(values, columns.get("first_name"));
             String lastName = csvValue(values, columns.get("last_name"));
@@ -315,7 +351,7 @@ public class OrganizationService {
             if ("MEMBER".equals(role)) {
                 if (teamCode.isBlank()) errors.add("team_code is required for MEMBER");
                 else {
-                    Team team = teams.findByCodeIgnoreCase(teamCode).orElse(null);
+                    Team team = teamsByCode.get(teamCode.toUpperCase(Locale.ROOT));
                     if (team == null || team.getStatus() != Team.Status.ACTIVE) {
                         errors.add("team_code references an unknown or inactive team");
                     } else teamId = team.getId();
@@ -326,7 +362,7 @@ public class OrganizationService {
                 if (leadTeamCodes.isBlank()) errors.add("team_lead_team_codes is required for TEAM_LEAD");
                 else {
                     for (String leadCode : leadTeamCodes.split("[|;]")) {
-                        Team team = teams.findByCodeIgnoreCase(leadCode.trim()).orElse(null);
+                        Team team = teamsByCode.get(leadCode.trim().toUpperCase(Locale.ROOT));
                         if (team == null || team.getStatus() != Team.Status.ACTIVE) {
                             errors.add("Unknown or inactive Team Lead team: " + leadCode.trim());
                         } else leadTeamIds.add(team.getId());
@@ -336,11 +372,9 @@ public class OrganizationService {
 
             if (!code.isBlank()) {
                 if (!seenCodes.add(code.toUpperCase(Locale.ROOT))) errors.add("Duplicate employee_code in CSV");
-                if (employees.existsByEmployeeCodeIgnoreCase(code)) errors.add("Employee code already exists");
             }
             if (!email.isBlank()) {
                 if (!seenEmails.add(email.toLowerCase(Locale.ROOT))) errors.add("Duplicate email in CSV");
-                if (employees.existsByWorkEmailIgnoreCase(email)) errors.add("Email already exists");
             }
 
             String normalizedStatus = status.toUpperCase(Locale.ROOT);
@@ -348,11 +382,11 @@ public class OrganizationService {
                 rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
                         role, teamId, leadTeamIds.stream().distinct().toList(), start, end,
                         normalizedStatus, "INVALID", String.join("; ", errors)));
-            } else if (employees.existsByEmployeeCodeIgnoreCase(code)
-                    || employees.existsByWorkEmailIgnoreCase(email)) {
+            } else if (existingCodes.contains(code.toUpperCase(Locale.ROOT))
+                    || existingEmails.contains(email.toLowerCase(Locale.ROOT))) {
                 rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
                         role, teamId, leadTeamIds.stream().distinct().toList(), start, end,
-                        normalizedStatus, "DUPLICATE", "Employee already exists."));
+                        normalizedStatus, "DUPLICATE", "Employee code or email already exists."));
             } else {
                 rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
                         role, teamId, leadTeamIds.stream().distinct().toList(), start, end,

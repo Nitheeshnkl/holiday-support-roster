@@ -11,6 +11,7 @@ import { resolveIfMatch } from '../../api/client.js';
 import * as holidaysApi from '../../api/holidays.js';
 import * as employeesApi from '../../api/employees.js';
 import { isAbortError } from '../../api/errors.js';
+import { formatEnumLabel } from '../../utils/format.js';
 
 export async function renderHolidaysPage({ container, navigate, signal }) {
   let fromDate = '';
@@ -409,8 +410,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
       if (signal?.aborted) return;
       const recurringItems = (recurring?.items || []).map((item) => ({
         id: `recurring-${item.holidayDate}`,
-        name: item.classification.replaceAll('_', ' ').toLowerCase()
-          .replace(/^\w/, (letter) => letter.toUpper()),
+        name: formatEnumLabel(item.classification),
         holidayDate: item.holidayDate,
         recurringClassification: item.classification,
         primaryCount: 0,

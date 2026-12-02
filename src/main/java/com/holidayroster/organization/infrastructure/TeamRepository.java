@@ -2,6 +2,8 @@ package com.holidayroster.organization.infrastructure;
 
 import com.holidayroster.organization.domain.Team;
 import java.util.Optional;
+import java.util.Collection;
+import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
@@ -16,6 +18,8 @@ public interface TeamRepository extends Repository<Team, Long> {
     Page<Team> findByIdIn(java.util.Collection<Long> ids, Pageable pageable);
     Optional<Team> findById(Long id);
     Optional<Team> findByCodeIgnoreCase(String code);
+    @Query("select t from Team t where upper(t.code) in :codes")
+    List<Team> findByNormalizedCodeIn(@Param("codes") Collection<String> codes);
     boolean existsById(Long id);
     boolean existsByCodeIgnoreCase(String code);
     boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);

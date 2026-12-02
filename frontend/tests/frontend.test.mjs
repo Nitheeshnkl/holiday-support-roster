@@ -16,7 +16,7 @@ import {
 } from '../js/state/session-store.js';
 import { validatePasswordValue, validateDateRange } from '../js/utils/validation.js';
 import { isValidIsoDate, formatIsoDate, formatWeekday, getTodayIsoInZone } from '../js/utils/date.js';
-import { generateIdempotencyKey, utf8ByteLength } from '../js/utils/format.js';
+import { generateIdempotencyKey, formatEnumLabel, utf8ByteLength } from '../js/utils/format.js';
 import { apiRequest, resolveIfMatch, setUnauthorizedHandler } from '../js/api/client.js';
 import * as sessionApi from '../js/api/session.js';
 import * as employeesApi from '../js/api/employees.js';
@@ -136,6 +136,11 @@ test('date helpers provide weekday names and organization-zone today fallbacks',
   assert.equal(formatWeekday('2026-12-13'), 'Sunday');
   assert.match(getTodayIsoInZone('Asia/Kolkata'), /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(getTodayIsoInZone('Invalid/Zone'), getTodayIsoInZone());
+});
+
+test('enum labels format recurring holiday classifications for the calendar views', () => {
+  assert.equal(formatEnumLabel('SECOND_SATURDAY'), 'Second Saturday');
+  assert.equal(formatEnumLabel('SUNDAY'), 'Sunday');
 });
 
 test('session-store separates role names from REPLACEMENT.APPROVE and enforces FDR-03 recusal', () => {

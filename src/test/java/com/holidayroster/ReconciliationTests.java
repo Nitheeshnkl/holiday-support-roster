@@ -92,8 +92,7 @@ class ReconciliationTests {
         when(employees.countActiveRotationEligibleOn(any())).thenReturn(10L);
 
         Holiday existing = new Holiday("Existing Day", LocalDate.of(2027, 1, 1), 1, 1, null, null, FIXED_CLOCK.instant());
-        when(holidays.findByHolidayDate(LocalDate.of(2027, 1, 1))).thenReturn(Optional.of(existing));
-        when(holidays.findByHolidayDate(LocalDate.of(2027, 1, 26))).thenReturn(Optional.empty());
+        when(holidays.findByHolidayDateIn(anyCollection())).thenReturn(List.of(existing));
         when(holidays.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         String csv = """

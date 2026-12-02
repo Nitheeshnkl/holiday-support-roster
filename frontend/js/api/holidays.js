@@ -42,6 +42,7 @@ export function previewHolidayImport(csvContent) {
   return apiRequest('/holidays/import/preview', {
     method: 'POST',
     body: { csvContent },
+    timeoutMs: 120000,
   });
 }
 
@@ -49,5 +50,6 @@ export function commitHolidayImport(csvContent, duplicateMode = 'SKIP') {
   return apiRequest('/holidays/import/commit', {
     method: 'POST',
     body: { csvContent, duplicateMode },
+    timeoutMs: 120000,
   });
 }

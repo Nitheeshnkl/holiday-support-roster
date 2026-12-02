@@ -306,6 +306,20 @@ public class CalendarService {
                     "Missing required CSV headers: holiday_name, holiday_date, primary_required, standby_required.");
         }
 
+        Set<LocalDate> candidateDates = new HashSet<>();
+        for (int i = 1; i < lines.size(); i++) {
+            try {
+                candidateDates.add(LocalDate.parse(getCol(parseCsvLine(lines.get(i)), col.get("holiday_date"))));
+            } catch (DateTimeParseException ignored) {
+                // Invalid dates are reported with their row validation details below.
+            }
+        }
+        Map<LocalDate, Holiday> existingByDate = new HashMap<>();
+        if (!candidateDates.isEmpty()) {
+            holidays.findByHolidayDateIn(candidateDates)
+                    .forEach(holiday -> existingByDate.put(holiday.getHolidayDate(), holiday));
+        }
+
         Set<LocalDate> seenDatesInFile = new HashSet<>();
         List<ParsedHolidayRow> rows = new ArrayList<>();
         for (int i = 1; i < lines.size(); i++) {
@@ -357,12 +371,12 @@ public class CalendarService {
                         primary, standby, normStatus, "DUPLICATE", "Duplicate holiday_date inside CSV file.", null));
                 continue;
             }
-            Optional<Holiday> existing = holidays.findByHolidayDate(parsedDate);
-            if (existing.isPresent()) {
+            Holiday existing = existingByDate.get(parsedDate);
+            if (existing != null) {
                 rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,
                         primary, standby, normStatus, "DUPLICATE",
-                        "Holiday already exists on " + parsedDate + " (" + existing.get().getName() + ").",
-                        existing.get().getId()));
+                        "Holiday already exists on " + parsedDate + " (" + existing.getName() + ").",
+                        existing.getId()));
                 continue;
             }
             if (RecurringHolidayPolicy.isRecurringHoliday(parsedDate)) {

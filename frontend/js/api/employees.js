@@ -169,6 +169,7 @@ export function previewEmployeeImport(csvContent) {
   return apiRequest('/employees/import/preview', {
     method: 'POST',
     body: { csvContent },
+    timeoutMs: 120000,
   });
 }
 
@@ -176,6 +177,7 @@ export function confirmEmployeeImport(csvContent) {
   return apiRequest('/employees/import/confirm', {
     method: 'POST',
     body: { csvContent },
+    timeoutMs: 120000,
   });
 }
 

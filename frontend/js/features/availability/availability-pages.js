@@ -15,6 +15,7 @@ import { isAbortError } from '../../api/errors.js';
 export async function renderAvailabilityPage({ container, navigate, signal }) {
   const canReadOthers = hasAnyPermission(['AVAILABILITY.READ', 'AVAILABILITY.MANAGE_ON_BEHALF']);
   const canSubmit = hasAnyPermission(['AVAILABILITY.MANAGE_OWN', 'AVAILABILITY.MANAGE_ON_BEHALF']);
+  const canOnBehalf = hasAnyPermission(['AVAILABILITY.MANAGE_ON_BEHALF']);
 
   let filterEmployeeId = '';
   let fromDate = '';
