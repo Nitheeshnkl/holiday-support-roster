@@ -60,6 +60,10 @@ JOIN permission permission_row ON role_permission_row.permission_id = permission
 WHERE role_row.role_code = 'ADMIN'
   AND permission_row.permission_code = 'STANDBY.ACTIVATE';
 
+ALTER TABLE holiday
+    ADD COLUMN description VARCHAR(500) NULL AFTER holiday_name,
+    ADD COLUMN category VARCHAR(60) NULL AFTER description;
+
 CREATE TABLE roster_period_holiday (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     roster_period_id BIGINT UNSIGNED NOT NULL,
