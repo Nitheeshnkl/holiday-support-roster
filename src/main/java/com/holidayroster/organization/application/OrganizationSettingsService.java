@@ -9,6 +9,8 @@ import com.holidayroster.shared.security.OrganizationAuthorization;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,12 @@ public class OrganizationSettingsService {
         requireAdmin(actor, "ORG.USER.READ");
         return settings.findById(1L).orElseThrow(() ->
                 new OrganizationService.OrganizationNotFound("Organization settings have not been initialized."));
+    }
+
+    @Transactional(readOnly = true)
+    public LocalDate organizationLocalDate(Authentication actor) {
+        OrganizationSetting setting = get(actor);
+        return LocalDate.now(clock.withZone(ZoneId.of(setting.getTimezoneId())));
     }
 
     @Transactional

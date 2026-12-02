@@ -26,6 +26,8 @@ const DUTY_DIMENSIONS = [
 
 export async function renderEmployeeListPage({ container, navigate, signal }) {
   let active = '';
+  let search = '';
+  let teamId = '';
   let page = 0;
   let pageSize = 25;
 
@@ -33,6 +35,16 @@ export async function renderEmployeeListPage({ container, navigate, signal }) {
   const canGrant = hasPermission('ORG.AUTHORITY.MANAGE') && hasScope('ORG');
 
   const listHost = el('div', { className: 'stack' });
+  const bulkPanel = el('section', { className: 'panel stack', hidden: true });
+  let bulkCsv = '';
+  let bulkPreview = null;
+  let teamOptions = [];
+  try {
+    const teamPage = await employeesApi.listTeams({ page: 0, pageSize: 100, signal });
+    teamOptions = (teamPage?.items || []).filter((team) => team.active);
+  } catch (err) {
+    if (!isAbortError(err)) teamOptions = [];
+  }
   const filterForm = el(
     'form',
     { className: 'filter-bar', method: 'GET' },
@@ -47,6 +59,23 @@ export async function renderEmployeeListPage({ container, navigate, signal }) {
         { value: 'false', label: 'Inactive only' },
       ],
     }),
+    createField({
+      name: 'teamId',
+      label: 'Team',
+      type: 'select',
+      value: teamId,
+      options: [
+        { value: '', label: 'All teams' },
+        ...teamOptions.map((team) => ({ value: String(team.id), label: team.name })),
+      ],
+    }),
+    createField({
+      name: 'search',
+      label: 'Employee name or code',
+      type: 'search',
+      value: search,
+      placeholder: 'Search name or code',
+    }),
     el('button', { type: 'submit', className: 'btn btn-primary' }, 'Apply filter')
   );
 
@@ -55,11 +84,94 @@ export async function renderEmployeeListPage({ container, navigate, signal }) {
     (e) => {
       e.preventDefault();
       active = String(new FormData(filterForm).get('active') || '');
+      teamId = String(new FormData(filterForm).get('teamId') || '');
+      search = String(new FormData(filterForm).get('search') || '').trim();
       page = 0;
       load();
     },
     { signal }
   );
+
+  if (canManage) {
+    const fileInput = el('input', {
+      type: 'file',
+      accept: '.csv,text/csv',
+      className: 'input',
+    });
+    const previewBtn = el('button', { type: 'button', className: 'btn btn-secondary', disabled: true }, 'Preview CSV');
+    const confirmBtn = el('button', { type: 'button', className: 'btn btn-primary', disabled: true }, 'Confirm & import');
+    const previewHost = el('div', { className: 'stack-sm' });
+
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      bulkCsv = await file.text();
+      bulkPreview = null;
+      previewBtn.disabled = !bulkCsv.trim();
+      confirmBtn.disabled = true;
+      clear(previewHost);
+    }, { signal });
+
+    previewBtn.addEventListener('click', async () => {
+      previewBtn.disabled = true;
+      clear(previewHost);
+      try {
+        bulkPreview = await employeesApi.previewEmployeeImport(bulkCsv);
+        confirmBtn.disabled = !(bulkPreview.validCount > 0);
+        previewHost.appendChild(createAlert({
+          variant: bulkPreview.invalidCount > 0 ? 'warning' : 'info',
+          title: `Preview: ${bulkPreview.totalRows} row(s)`,
+          message: `Valid: ${bulkPreview.validCount} · Duplicate: ${bulkPreview.duplicateCount} · Invalid: ${bulkPreview.invalidCount}`,
+        }));
+        previewHost.appendChild(createDataTable({
+          caption: 'Employee bulk import preview',
+          columns: [
+            { key: 'rowNumber', label: 'Row' },
+            { key: 'employeeCode', label: 'Code' },
+            { key: 'firstName', label: 'First name' },
+            { key: 'lastName', label: 'Last name' },
+            { key: 'email', label: 'Email' },
+            { key: 'roleCode', label: 'Role' },
+            { key: 'validationStatus', label: 'Validation' },
+            { key: 'message', label: 'Details' },
+          ],
+          rows: bulkPreview.rows || [],
+        }));
+      } catch (err) {
+        previewHost.appendChild(createAlert({ variant: 'error', title: 'Preview failed', message: err.message, correlationId: err.correlationId }));
+      } finally {
+        previewBtn.disabled = false;
+      }
+    }, { signal });
+
+    confirmBtn.addEventListener('click', async () => {
+      confirmBtn.disabled = true;
+      clear(previewHost);
+      try {
+        const result = await employeesApi.confirmEmployeeImport(bulkCsv);
+        previewHost.appendChild(createAlert({
+          variant: result.failedCount > 0 ? 'warning' : 'success',
+          title: 'Employee import complete',
+          message: `Created: ${result.createdCount} · Skipped: ${result.skippedCount} · Failed: ${result.failedCount}`,
+        }));
+        await load();
+      } catch (err) {
+        previewHost.appendChild(createAlert({ variant: 'error', title: 'Import failed', message: err.message, correlationId: err.correlationId }));
+        confirmBtn.disabled = false;
+      }
+    }, { signal });
+
+    bulkPanel.append(
+      el('h2', {}, 'Bulk import employees (CSV)'),
+      el('p', { className: 'muted' }, 'Preview validates rows without changing employee records. Confirmation creates PENDING accounts but does not send invitations.'),
+      el('div', { className: 'cluster' },
+        el('a', { href: '/api/v2/employees/import-template', download: 'employee_import_template.csv', className: 'btn btn-secondary btn-sm' }, 'Download CSV template'),
+        fileInput,
+        previewBtn,
+        confirmBtn),
+      previewHost
+    );
+  }
 
   container.append(
     el(
@@ -113,9 +225,17 @@ export async function renderEmployeeListPage({ container, navigate, signal }) {
               },
               'Add employee'
             )
+          : null,
+        canManage
+          ? el('button', {
+              type: 'button',
+              className: 'btn btn-secondary',
+              onClick: () => { bulkPanel.hidden = !bulkPanel.hidden; },
+            }, 'Bulk import CSV')
           : null
       )
     ),
+    bulkPanel,
     el('search', {}, filterForm),
     listHost
   );
@@ -128,6 +248,8 @@ export async function renderEmployeeListPage({ container, navigate, signal }) {
         page,
         pageSize,
         active: active === '' ? undefined : active === 'true',
+        search: search || undefined,
+        teamId: teamId ? Number(teamId) : undefined,
         signal,
       });
       if (signal?.aborted) return;
@@ -756,6 +878,18 @@ export async function renderEmployeeFormPage({ container, params, navigate, sign
   const host = el('div', { className: 'stack' });
   container.appendChild(host);
 
+  let teamOptions = [];
+  if (!isEdit) {
+    try {
+      const teamPage = await employeesApi.listTeams({ page: 0, pageSize: 100, signal });
+      teamOptions = (teamPage?.items || []).filter((team) => team.active);
+    } catch (err) {
+      if (!isAbortError(err)) {
+        host.appendChild(createAlert({ variant: 'error', title: 'Teams unavailable', message: err.message, correlationId: err.correlationId }));
+      }
+    }
+  }
+
   let existing = null;
   if (isEdit) {
     host.appendChild(createSkeleton({ rows: 5, label: 'Loading employee…' }));
@@ -824,7 +958,6 @@ export async function renderEmployeeFormPage({ container, params, navigate, sign
         label: 'Employment start date',
         type: 'date',
         value: existing?.employmentStartDate || '',
-        required: true,
       }),
       createField({
         name: 'employmentEndDate',
@@ -848,6 +981,31 @@ export async function renderEmployeeFormPage({ container, params, navigate, sign
               { value: 'ADMIN', label: 'Admin (organization administrator, duty-excluded)' },
             ],
           })
+        : null,
+      !isEdit
+        ? createField({
+            name: 'teamId',
+            label: 'Team Assignment',
+            type: 'select',
+            value: '',
+            options: [
+              { value: '', label: 'Select a team' },
+              ...teamOptions.map((team) => ({ value: String(team.id), label: team.name })),
+            ],
+          })
+        : null,
+      !isEdit
+        ? el(
+            'div',
+            { id: 'team-lead-assignment-field' },
+            el('label', { for: 'teamLeadTeamIds', className: 'field-label' }, 'Team Lead Assignment'),
+            el(
+              'select',
+              { id: 'teamLeadTeamIds', name: 'teamLeadTeamIds', className: 'select', multiple: true, size: Math.min(6, Math.max(3, teamOptions.length)) },
+              ...teamOptions.map((team) => el('option', { value: String(team.id) }, team.name))
+            ),
+            el('p', { className: 'field-help' }, 'Select one or more teams this Team Lead is responsible for.')
+          )
         : null
     ),
     el(
@@ -878,6 +1036,25 @@ export async function renderEmployeeFormPage({ container, params, navigate, sign
       )
     )
   );
+
+  if (!isEdit) {
+    const roleSelect = form.elements.namedItem('roleCode');
+    const teamSelect = form.elements.namedItem('teamId');
+    const teamLeadField = form.querySelector('#team-lead-assignment-field');
+    const syncRoleAssignmentFields = () => {
+      const role = String(roleSelect?.value || 'MEMBER');
+      const memberField = teamSelect?.closest('.field');
+      if (memberField) memberField.hidden = role !== 'MEMBER';
+      if (teamLeadField) teamLeadField.hidden = role !== 'TEAM_LEAD';
+      if (role !== 'MEMBER' && teamSelect) teamSelect.value = '';
+      if (role !== 'TEAM_LEAD') {
+        const leadSelect = form.elements.namedItem('teamLeadTeamIds');
+        if (leadSelect) Array.from(leadSelect.options).forEach((option) => { option.selected = false; });
+      }
+    };
+    roleSelect?.addEventListener('change', syncRoleAssignmentFields, { signal });
+    syncRoleAssignmentFields();
+  }
 
   dirtyGuard = attachDirtyGuard(form, { signal });
 
@@ -917,6 +1094,10 @@ export async function renderEmployeeFormPage({ container, params, navigate, sign
         rotationEligibleFrom: String(fd.get('rotationEligibleFrom') || '') || null,
         rotationEligibleTo: String(fd.get('rotationEligibleTo') || '') || null,
         ...(!isEdit && fd.get('roleCode') ? { roleCode: String(fd.get('roleCode')) } : {}),
+        ...(!isEdit && fd.get('roleCode') === 'MEMBER' && fd.get('teamId')
+          ? { teamId: Number(fd.get('teamId')) } : {}),
+        ...(!isEdit && fd.get('roleCode') === 'TEAM_LEAD'
+          ? { teamLeadTeamIds: Array.from(fd.getAll('teamLeadTeamIds')).map(Number).filter(Boolean) } : {}),
       };
 
       submitBtn.disabled = true;

@@ -15,7 +15,7 @@ import {
   hasScope,
 } from '../js/state/session-store.js';
 import { validatePasswordValue, validateDateRange } from '../js/utils/validation.js';
-import { isValidIsoDate, formatIsoDate } from '../js/utils/date.js';
+import { isValidIsoDate, formatIsoDate, formatWeekday, getTodayIsoInZone } from '../js/utils/date.js';
 import { generateIdempotencyKey, utf8ByteLength } from '../js/utils/format.js';
 import { apiRequest, resolveIfMatch, setUnauthorizedHandler } from '../js/api/client.js';
 import * as sessionApi from '../js/api/session.js';
@@ -129,6 +129,13 @@ test('date helpers validate leap days and range ordering', () => {
   assert.ok(validateDateRange('2026-12-26', '2026-12-25') !== null);
   assert.equal(validateDateRange('2026-12-25', '2026-12-25'), null);
   assert.match(formatIsoDate('2026-12-25'), /2026/);
+});
+
+test('date helpers provide weekday names and organization-zone today fallbacks', () => {
+  assert.equal(formatWeekday('2026-12-12'), 'Saturday');
+  assert.equal(formatWeekday('2026-12-13'), 'Sunday');
+  assert.match(getTodayIsoInZone('Asia/Kolkata'), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(getTodayIsoInZone('Invalid/Zone'), getTodayIsoInZone());
 });
 
 test('session-store separates role names from REPLACEMENT.APPROVE and enforces FDR-03 recusal', () => {

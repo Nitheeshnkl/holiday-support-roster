@@ -95,9 +95,10 @@ export async function renderCalendarPage({ container, query, session, navigate, 
     host.appendChild(createSkeleton({ rows: 6, label: 'Loading schedule calendar…' }));
 
     try {
-      const [periodsRes, holidaysRes, availabilityRes, employeesRes, teamsRes] = await Promise.all([
+      const [periodsRes, holidaysRes, recurringRes, availabilityRes, employeesRes, teamsRes] = await Promise.all([
         canReadRoster ? rosterApi.listRosterPeriods({ page: 0, pageSize: 50, signal }).catch(() => null) : Promise.resolve(null),
         canReadHolidays ? holidaysApi.listHolidays({ page: 0, pageSize: 100, signal }).catch(() => null) : Promise.resolve(null),
+        canReadHolidays ? holidaysApi.listRecurringHolidays({ signal }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
         canReadAvailability ? availabilityApi.listAvailability({ page: 0, pageSize: 100, signal }).catch(() => null) : Promise.resolve(null),
         canReadEmployees ? employeesApi.listEmployees({ page: 0, pageSize: 100, active: true, signal }).catch(() => null) : Promise.resolve(null),
         canReadEmployees && (hasScope('ORG') || hasScope('TEAM'))
@@ -119,7 +120,20 @@ export async function renderCalendarPage({ container, query, session, navigate, 
         if (signal?.aborted) return;
       }
 
-      const holidays = holidaysRes?.items || [];
+      const holidays = [
+        ...(holidaysRes?.items || []),
+        ...(recurringRes?.items || []).map((item) => ({
+          id: `recurring-${item.holidayDate}`,
+          name: item.classification.replaceAll('_', ' ').toLowerCase()
+            .replace(/^\w/, (letter) => letter.toUpper()),
+          holidayDate: item.holidayDate,
+          recurringClassification: item.classification,
+          primaryCount: 0,
+          standbyCount: 0,
+          status: 'ACTIVE',
+        })).filter((recurring) =>
+          !(holidaysRes?.items || []).some((holiday) => holiday.holidayDate === recurring.holidayDate)),
+      ];
       const availability = availabilityRes?.items || [];
       const employees = employeesRes?.items || [];
       const teams = teamsRes?.items || [];
@@ -695,11 +709,11 @@ export async function renderCalendarPage({ container, query, session, navigate, 
               el(
                 'a',
                 {
-                  href: '/holidays/new',
+                  href: `/holidays/new?date=${encodeURIComponent(item.date)}`,
                   className: 'btn btn-secondary btn-sm',
                   onClick: (e) => {
                     e.preventDefault();
-                    navigate('/holidays/new');
+                    navigate(`/holidays/new?date=${encodeURIComponent(item.date)}`);
                   },
                 },
                 'Configure holiday'

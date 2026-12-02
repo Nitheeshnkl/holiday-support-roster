@@ -25,6 +25,18 @@ public interface EmployeeRepository extends Repository<Employee, Long> {
     Optional<Employee> findByEmployeeCodeIgnoreCase(String employeeCode);
     boolean existsByEmployeeCodeIgnoreCase(String employeeCode);
     boolean existsByWorkEmailIgnoreCase(String workEmail);
+    @Query("""
+            select e from Employee e
+            where (:active is null or (:active = true and e.status = com.holidayroster.organization.domain.Employee.Status.ACTIVE)
+                   or (:active = false and e.status = com.holidayroster.organization.domain.Employee.Status.INACTIVE))
+              and (:search is null or :search = '' or lower(e.employeeCode) like lower(concat('%', :search, '%'))
+                   or lower(e.firstName) like lower(concat('%', :search, '%'))
+                   or lower(e.lastName) like lower(concat('%', :search, '%'))
+                   or lower(concat(e.firstName, ' ', e.lastName)) like lower(concat('%', :search, '%')))
+            """)
+    Page<Employee> search(@Param("active") Boolean active,
+                          @Param("search") String search,
+                          Pageable pageable);
     @Query("select count(e) from Employee e where e.status = com.holidayroster.organization.domain.Employee.Status.ACTIVE and e.rotationEligibleFrom is not null and e.rotationEligibleFrom <= :date and (e.rotationEligibleTo is null or e.rotationEligibleTo >= :date)")
     long countActiveRotationEligibleOn(@Param("date") java.time.LocalDate date);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

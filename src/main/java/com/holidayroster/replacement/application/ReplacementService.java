@@ -1,5 +1,6 @@
 package com.holidayroster.replacement.application;
 
+import com.holidayroster.calendar.application.RecurringHolidayPolicy;
 import com.holidayroster.audit.infrastructure.AuditEventRepository;
 import com.holidayroster.authorization.domain.ApprovalAuthorityGrant;
 import com.holidayroster.authorization.infrastructure.ApprovalAuthorityGrantRepository;
@@ -179,6 +180,10 @@ public class ReplacementService {
         Holiday holiday = holidays.findById(original.getHolidayId())
                 .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Assignment holiday not found."));
         LocalDate holidayDate = holidayDateSnapshot(version.getId(), holiday.getId());
+        if (RecurringHolidayPolicy.isRecurringHoliday(holidayDate)) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "Ordinary replacements are not permitted on Sundays or second/fourth Saturdays.");
+        }
         Long standbyAssignmentId = suggestedStandby(version.getId(), holiday, holidayDate, original.getId());
         List<CandidateView> candidates = candidateViews(original, version, originalSlot, holiday,
                 holidayDate, standbyAssignmentId);
@@ -520,15 +525,20 @@ public class ReplacementService {
         return employeesById.values().stream().map(employee -> {
             boolean standby = standbyAssignmentId != null && assignedForHoliday.stream()
                     .anyMatch(a -> a.getId().equals(standbyAssignmentId) && a.getEmployeeId().equals(employee.getId()));
-            boolean withinEmployment = !employee.getEmploymentStartDate().isAfter(holidayDate)
+            boolean withinEmployment = employee.getEmploymentStartDate() == null
+                    || !employee.getEmploymentStartDate().isAfter(holidayDate)
                     && (employee.getEmploymentEndDate() == null
                     || !employee.getEmploymentEndDate().isBefore(holidayDate));
             boolean adminExcluded = isAdminEmployee(employee.getId(), holidayDate);
             boolean eligible = withinEmployment && employee.isRotationEligibleOn(holidayDate)
                     && !adminExcluded
-                    && !employee.getId().equals(original.getEmployeeId());
+                    && !employee.getId().equals(original.getEmployeeId())
+                    && !RecurringHolidayPolicy.isRecurringHoliday(holidayDate);
             String exclusion = null;
-            if (adminExcluded) {
+            if (RecurringHolidayPolicy.isRecurringHoliday(holidayDate)) {
+                eligible = false;
+                exclusion = "Recurring non-working holidays cannot receive ordinary replacements.";
+            } else if (adminExcluded) {
                 eligible = false;
                 exclusion = "Administrators are excluded from Primary and Standby duty.";
             } else if (!withinEmployment || !employee.isRotationEligibleOn(holidayDate)) {
@@ -707,7 +717,7 @@ public class ReplacementService {
 
     private boolean eligible(Employee employee, LocalDate date) {
         return employee.getStatus() == Employee.Status.ACTIVE
-                && !employee.getEmploymentStartDate().isAfter(date)
+                && (employee.getEmploymentStartDate() == null || !employee.getEmploymentStartDate().isAfter(date))
                 && (employee.getEmploymentEndDate() == null || !employee.getEmploymentEndDate().isBefore(date))
                 && employee.isRotationEligibleOn(date)
                 && !isAdminEmployee(employee.getId(), date);

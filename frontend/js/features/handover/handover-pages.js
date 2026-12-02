@@ -156,11 +156,10 @@ export async function renderHandoverListPage({ container, query, navigate, signa
         { className: 'form-grid' },
         createField({
           name: 'assignmentId',
-          label: 'Assignment ID',
-          type: 'number',
-          min: 1,
+          label: 'Assignment ID (generated from your current assignment)',
+          type: 'text',
           value: assignmentId,
-          required: true,
+          disabled: true,
         }),
         createField({
           name: 'supersedesHandoverReportId',
@@ -215,7 +214,8 @@ export async function renderHandoverListPage({ container, query, navigate, signa
         submitBtn.disabled = true;
         try {
           const created = await handoverApi.createHandoverReport({
-            assignmentId: Number(fd.get('assignmentId')),
+            assignmentId: String(fd.get('assignmentId') || '').trim()
+                ? Number(fd.get('assignmentId')) : null,
             supersedesHandoverReportId: supRaw ? Number(supRaw) : null,
             summary: String(fd.get('summary') || '').trim(),
             items: itemsPayload,

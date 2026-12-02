@@ -43,8 +43,11 @@ public class OrganizationV2Controller {
     @PreAuthorize("@organizationAuthorization.hasPermission(authentication, 'ORG.USER.READ')")
     public EmployeePage listEmployees(@RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "25") @Min(1) @Max(100) int pageSize,
-            @RequestParam(required = false) Boolean active, Authentication authentication) {
-        Page<Employee> result = service.listEmployees(page, pageSize, active, authentication);
+            @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) Long teamId,
+            Authentication authentication) {
+        Page<Employee> result = service.listEmployees(page, pageSize, active, search, teamId, authentication);
         return new EmployeePage(result.getContent().stream().map(EmployeeView::from).toList(), PageMeta.from(result));
     }
 
@@ -58,8 +61,30 @@ public class OrganizationV2Controller {
                         input.rotationEligibleFrom(), input.rotationEligibleTo(), authentication)
                 : service.createEmployee(input.employeeCode(), input.firstName(), input.lastName(),
                         input.workEmail(), input.employmentStartDate(), input.employmentEndDate(),
-                        input.rotationEligibleFrom(), input.rotationEligibleTo(), input.roleCode(), authentication);
+                        input.rotationEligibleFrom(), input.rotationEligibleTo(), input.roleCode(),
+                        input.teamId(), input.teamLeadTeamIds(), authentication);
         return EmployeeView.from(created);
+    }
+
+    @PostMapping("/employees/import/preview")
+    public OrganizationService.EmployeeBulkImportPreview previewEmployeeImport(
+            @Valid @RequestBody EmployeeBulkImportInput input, Authentication authentication) {
+        return service.previewEmployeeBulkImport(input.csvContent(), authentication);
+    }
+
+    @PostMapping("/employees/import/confirm")
+    @ResponseStatus(HttpStatus.CREATED)
+    public OrganizationService.EmployeeBulkImportResult confirmEmployeeImport(
+            @Valid @RequestBody EmployeeBulkImportInput input, Authentication authentication) {
+        return service.confirmEmployeeBulkImport(input.csvContent(), authentication);
+    }
+
+    @GetMapping("/employees/import-template")
+    public ResponseEntity<String> employeeImportTemplate(Authentication authentication) {
+        return ResponseEntity.ok().header("Content-Disposition",
+                        "attachment; filename=\"employee_import_template.csv\"")
+                .header("Content-Type", "text/csv")
+                .body(service.employeeImportTemplateCsv(authentication));
     }
 
     @GetMapping("/employees/{employeeId}")
@@ -251,10 +276,11 @@ public class OrganizationV2Controller {
 
     public record EmployeeInput(@NotBlank @Size(max=40) String employeeCode,
             @NotBlank @Size(max=100) String firstName, @NotBlank @Size(max=100) String lastName,
-            @NotBlank @Email @Size(max=254) String workEmail, @NotNull LocalDate employmentStartDate,
+            @NotBlank @Email @Size(max=254) String workEmail, LocalDate employmentStartDate,
             LocalDate employmentEndDate, LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo,
-            @Size(max=40) String roleCode) { }
+            @Size(max=40) String roleCode, Long teamId, java.util.List<Long> teamLeadTeamIds) { }
     public record EmployeeLifecycleInput(@NotNull Boolean active) { }
+    public record EmployeeBulkImportInput(@NotBlank @Size(max = 10_000_000) String csvContent) { }
     public record EmployeeView(Long id, String employeeCode, String firstName, String lastName, String displayName,
             String workEmail, LocalDate employmentStartDate, LocalDate employmentEndDate,
             LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo, boolean active, long rowVersion) {

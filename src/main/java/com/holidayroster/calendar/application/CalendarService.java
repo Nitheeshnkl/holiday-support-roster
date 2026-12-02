@@ -108,6 +108,10 @@ public class CalendarService {
             java.util.List<Long> manualEmployeeIds, Authentication caller) {
         requireManage(caller);
         verifyCapacity(date, primary, standby);
+        if (RecurringHolidayPolicy.isRecurringHoliday(date)) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "This date is already covered by the recurring holiday policy.");
+        }
         if (holidays.existsByHolidayDateAndIdNot(date, -1L)) {
             throw conflict("Holiday date already exists.");
         }
@@ -153,6 +157,10 @@ public class CalendarService {
             java.util.List<Long> manualEmployeeIds, Authentication caller) {
         requireManage(caller);
         verifyCapacity(date, primary, standby);
+        if (RecurringHolidayPolicy.isRecurringHoliday(date)) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "This date is already covered by the recurring holiday policy.");
+        }
         Holiday holiday = holidays.findByIdForUpdate(id).orElseThrow(() -> notFound("Holiday not found."));
         version(ifMatch, holiday.getRowVersion());
         if (holidays.existsByHolidayDateAndIdNot(date, id)) {
@@ -284,6 +292,10 @@ public class CalendarService {
         if (lines.size() < 2) {
             throw new OrganizationService.OrganizationValidationException("CSV must include a header row and at least one holiday row.");
         }
+        if (lines.size() > 5001) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "CSV contains more than 5000 rows; split the file into smaller imports.");
+        }
         List<String> headers = parseCsvLine(lines.getFirst()).stream()
                 .map(h -> h.trim().toLowerCase(Locale.ROOT)).toList();
         Map<String, Integer> col = new HashMap<>();
@@ -351,6 +363,13 @@ public class CalendarService {
                         primary, standby, normStatus, "DUPLICATE",
                         "Holiday already exists on " + parsedDate + " (" + existing.get().getName() + ").",
                         existing.get().getId()));
+                continue;
+            }
+            if (RecurringHolidayPolicy.isRecurringHoliday(parsedDate)) {
+                rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,
+                        primary, standby, normStatus, "DUPLICATE",
+                        "Recurring holiday policy already covers " + parsedDate + "; no separate record is required.",
+                        null));
                 continue;
             }
             rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,
@@ -455,21 +474,7 @@ public class CalendarService {
                   and a.assignment_status = 'PUBLISHED'
                 order by 1
                 """, String.class, holidayId);
-        Long own = authorization.ownEmployeeId(caller);
-        if (!authorization.isOrganizationScoped(caller) && own == null) return java.util.List.of();
-        if (!authorization.isOrganizationScoped(caller)) {
-            java.util.List<String> ownNames = jdbc.queryForList("""
-                    select distinct coalesce(e.legacy_display_name,
-                        concat(trim(coalesce(e.first_name, '')), ' ', trim(coalesce(e.last_name, ''))))
-                    from assignment a
-                    join roster_version v on v.id = a.roster_version_id
-                    join employee e on e.id = a.employee_id
-                    where a.holiday_id = ? and v.version_status = 'PUBLISHED'
-                      and a.assignment_status = 'PUBLISHED' and a.employee_id = ?
-                    """, String.class, holidayId, own);
-            return ownNames.stream().filter(Objects::nonNull).map(String::trim)
-                    .filter(value -> !value.isEmpty()).toList();
-        }
+        if (!authorization.hasPermission(caller, "CALENDAR.READ")) return java.util.List.of();
         return names.stream().filter(Objects::nonNull).map(String::trim)
                 .filter(value -> !value.isEmpty()).toList();
     }

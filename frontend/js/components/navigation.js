@@ -44,7 +44,7 @@ export function getNavigationSections(user) {
   }
 
   const scheduling = [];
-  if (hasPermission('ROSTER.READ')) {
+  if (hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER'))) {
     scheduling.push({
       label: 'Rosters',
       path: '/roster',

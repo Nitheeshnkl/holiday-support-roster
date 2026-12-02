@@ -1,5 +1,6 @@
 package com.holidayroster.roster.application;
 
+import com.holidayroster.calendar.application.RecurringHolidayPolicy;
 import com.holidayroster.audit.infrastructure.AuditEventRepository;
 import com.holidayroster.availability.domain.AvailabilityRecord;
 import com.holidayroster.availability.infrastructure.AvailabilityRepository;
@@ -1258,7 +1259,8 @@ public class RosterService {
     private record HolidaySnapshot(String name, LocalDate date, boolean cancelled) { }
 
     private static boolean overlapsEmployment(Employee employee, RosterPeriod period) {
-        return !employee.getEmploymentStartDate().isAfter(period.getEndDate())
+        return employee.getEmploymentStartDate() == null
+                || !employee.getEmploymentStartDate().isAfter(period.getEndDate())
                 && (employee.getEmploymentEndDate() == null || !employee.getEmploymentEndDate().isBefore(period.getStartDate()));
     }
 
@@ -1273,12 +1275,12 @@ public class RosterService {
 
     private void validateEligibility(Employee employee, LocalDate date) {
         if (employee.getStatus() != Employee.Status.ACTIVE
-                || employee.getEmploymentStartDate().isAfter(date)
+                || (employee.getEmploymentStartDate() != null && employee.getEmploymentStartDate().isAfter(date))
                 || (employee.getEmploymentEndDate() != null && employee.getEmploymentEndDate().isBefore(date))
                 || !employee.isRotationEligibleOn(date)) {
             throw new OrganizationService.OrganizationValidationException("Assigned employee is not active and rotation-eligible on the holiday date.");
         }
-        if (isConfiguredNonWorkingDay(date)) {
+        if (RecurringHolidayPolicy.isRecurringHoliday(date)) {
             throw new OrganizationService.OrganizationValidationException(
                     "Sundays and second/fourth Saturdays are non-working days.");
         }
@@ -1287,12 +1289,6 @@ public class RosterService {
         }
     }
 
-    private static boolean isConfiguredNonWorkingDay(LocalDate date) {
-        if (date.getDayOfWeek() == java.time.DayOfWeek.SUNDAY) return true;
-        if (date.getDayOfWeek() != java.time.DayOfWeek.SATURDAY) return false;
-        int saturdayOfMonth = ((date.getDayOfMonth() - 1) / 7) + 1;
-        return saturdayOfMonth == 2 || saturdayOfMonth == 4;
-    }
 
     private boolean isAdminEmployee(long employeeId, LocalDate date) {
         if (jdbc == null) {
@@ -1322,6 +1318,13 @@ public class RosterService {
     }
 
     private void requireRosterRead(Authentication actor) {
+        boolean adminOrManager = actor != null && actor.getAuthorities().stream()
+                .map(granted -> granted.getAuthority())
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority)
+                        || "ROLE_MANAGER".equals(authority));
+        if (!adminOrManager) {
+            throw new AccessDeniedException("Roster records are restricted to Administrators and Managers.");
+        }
         if (!authorization.hasPermission(actor, "ROSTER.READ")
                 || (!authorization.isOrganizationScoped(actor) && authorization.ownEmployeeId(actor) == null
                 && authorization.teamScopes(actor).isEmpty())) {

@@ -150,7 +150,7 @@ public class OrganizationController {
     public record V1EmployeeInput(@NotBlank @Size(max = 40) String employeeCode,
             @NotBlank @Size(max = 160) String displayName,
             @NotBlank @jakarta.validation.constraints.Email @Size(max = 254) String workEmail,
-            @NotNull LocalDate employmentStartDate, LocalDate employmentEndDate,
+            LocalDate employmentStartDate, LocalDate employmentEndDate,
             boolean rotationEligible) {}
     public record V1EmployeeView(Long id, String employeeCode, String displayName,
             String workEmail, LocalDate employmentStartDate, LocalDate employmentEndDate,

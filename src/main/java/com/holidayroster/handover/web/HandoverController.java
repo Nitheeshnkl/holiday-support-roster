@@ -55,7 +55,7 @@ public class HandoverController {
         return service.get(handoverId, authentication);
     }
 
-    public record HandoverInput(@NotNull Long assignmentId, Long supersedesHandoverReportId,
+    public record HandoverInput(Long assignmentId, Long supersedesHandoverReportId,
                                 @NotBlank @Size(max = 1000) String summary,
                                 @Valid List<HandoverItemInput> items) { }
     public record HandoverItemInput(@NotNull HandoverItem.Type itemType,

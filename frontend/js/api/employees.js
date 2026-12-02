@@ -1,9 +1,9 @@
 import { apiRequest, requireIfMatch } from './client.js';
 
-export function listEmployees({ page = 0, pageSize = 25, active, signal } = {}) {
+export function listEmployees({ page = 0, pageSize = 25, active, search, teamId, signal } = {}) {
   return apiRequest('/employees', {
     method: 'GET',
-    query: { page, pageSize, active },
+    query: { page, pageSize, active, search, teamId },
     signal,
   });
 }
@@ -156,6 +156,26 @@ export function setEmployeeLifecycle(employeeId, input, ifMatch) {
     method: 'PATCH',
     body: input,
     ifMatch: requireIfMatch(ifMatch),
+  });
+}
+
+export function getEmployeeImportTemplate() {
+  return apiRequest('/employees/import-template', {
+    method: 'GET',
+  });
+}
+
+export function previewEmployeeImport(csvContent) {
+  return apiRequest('/employees/import/preview', {
+    method: 'POST',
+    body: { csvContent },
+  });
+}
+
+export function confirmEmployeeImport(csvContent) {
+  return apiRequest('/employees/import/confirm', {
+    method: 'POST',
+    body: { csvContent },
   });
 }
 

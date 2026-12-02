@@ -1,6 +1,17 @@
 spring:
   application:
     name: holiday-support-roster
+  mail:
+    host: ${EMAIL_HOST:${SPRING_MAIL_HOST:}}
+    port: ${EMAIL_PORT:${SPRING_MAIL_PORT:587}}
+    username: ${EMAIL_USERNAME:${SPRING_MAIL_USERNAME:}}
+    password: ${EMAIL_PASSWORD:${SPRING_MAIL_PASSWORD:}}
+    properties:
+      mail:
+        smtp:
+          auth: ${EMAIL_SMTP_AUTH:true}
+          starttls:
+            enable: ${EMAIL_SECURE:false}
   datasource:
     url: ${DB_URL}
     username: ${DB_APP_USERNAME}
@@ -29,6 +40,12 @@ spring:
 
 app:
   public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:4174}
+  mail:
+    provider: ${EMAIL_PROVIDER:smtp}
+    from: ${EMAIL_FROM:${SPRING_MAIL_USERNAME:}}
+    from-name: ${EMAIL_FROM_NAME:Holiday Roster}
+  invitation:
+    expiry-seconds: ${INVITATION_TOKEN_EXPIRY:86400}
   organization:
     # Required until the authorized administrator initializes organisation_setting.
     timezone: ${ORGANIZATION_TIMEZONE:}
@@ -86,6 +103,8 @@ management:
       enabled: true
     readinessstate:
       enabled: true
+    mail:
+      enabled: false
 
 # Provision DB_APP_USERNAME separately from DB_MIGRATION_USERNAME; never use migration credentials at runtime.
 # Provision runtime DML by table outside Flyway: mutable organization/account/outbox and

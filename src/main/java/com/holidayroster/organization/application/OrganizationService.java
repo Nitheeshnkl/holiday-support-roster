@@ -27,6 +27,11 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Locale;
+import java.time.format.DateTimeParseException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -86,10 +91,28 @@ public class OrganizationService {
 
     @Transactional(readOnly = true)
     public Page<Employee> listEmployees(int page, int size, Boolean active, Authentication caller) {
+        return listEmployees(page, size, active, null, null, caller);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Employee> listEmployees(int page, int size, Boolean active, String search,
+                                        Long teamId, Authentication caller) {
         PageRequest pageable = PageRequest.of(page, size);
         if (authorization.isOrganizationScoped(caller)) {
-            return active == null ? employees.findAll(pageable)
-                    : employees.findByStatus(active ? Employee.Status.ACTIVE : Employee.Status.INACTIVE, pageable);
+            if (teamId == null && (search == null || search.isBlank())) {
+                return active == null ? employees.findAll(pageable)
+                        : employees.findByStatus(active ? Employee.Status.ACTIVE : Employee.Status.INACTIVE, pageable);
+            }
+            Page<Employee> searched = employees.search(active,
+                    search == null ? "" : search.trim(), pageable);
+            if (teamId == null) return searched;
+            LocalDate today = businessDates.today();
+            Set<Long> visibleIds = memberships.findByTeamIdIn(Set.of(teamId)).stream()
+                    .filter(m -> contains(m.getValidFrom(), m.getValidTo(), today))
+                    .map(TeamMembership::getEmployeeId).collect(java.util.stream.Collectors.toSet());
+            List<Employee> filtered = searched.getContent().stream()
+                    .filter(e -> visibleIds.contains(e.getId())).toList();
+            return slice(filtered, page, size);
         }
         Long ownId = authorization.ownEmployeeId(caller);
         Set<Long> scopedTeams = authorization.teamScopes(caller);
@@ -128,6 +151,7 @@ public class OrganizationService {
         if (!java.util.Set.of("ADMIN", "MANAGER", "TEAM_LEAD", "MEMBER").contains(resolvedRole)) {
             throw validation("Role must be one of ADMIN, MANAGER, TEAM_LEAD, or MEMBER.");
         }
+        LocalDate roleStart = employmentStart != null ? employmentStart : businessDates.today();
         Employee candidate;
         try {
             candidate = new Employee(code, firstName, lastName, email, employmentStart,
@@ -152,7 +176,7 @@ public class OrganizationService {
                     """).setParameter("accountId", accounts.findByEmployeeId(saved.getId())
                             .orElseThrow(() -> new IllegalStateException(
                                     "The employee account was not persisted.")).getId())
-                    .setParameter("validFrom", employmentStart)
+                    .setParameter("validFrom", roleStart)
                     .setParameter("validTo", employmentEnd)
                     .setParameter("actorId", actorId(caller))
                     .setParameter("reason", "Initial employee role: " + resolvedRole)
@@ -169,12 +193,251 @@ public class OrganizationService {
         return saved;
     }
 
+    public String employeeImportTemplateCsv(Authentication caller) {
+        requireOrg(caller, "ORG.USER.MANAGE", true);
+        return "employee_code,first_name,last_name,email,role,team_code,team_lead_team_codes,employment_start_date,employment_end_date,status\n"
+                + "EMP001,Alex,Example,alex@example.com,MEMBER,TEAM-A,,2026-01-01,,ACTIVE\n";
+    }
+
+    @Transactional(readOnly = true)
+    public EmployeeBulkImportPreview previewEmployeeBulkImport(String csvContent, Authentication caller) {
+        requireOrg(caller, "ORG.USER.MANAGE", true);
+        List<EmployeeBulkImportRow> rows = parseEmployeeBulkImport(csvContent, caller);
+        int valid = (int) rows.stream().filter(row -> "VALID".equals(row.validationStatus())).count();
+        int duplicate = (int) rows.stream().filter(row -> "DUPLICATE".equals(row.validationStatus())).count();
+        int invalid = (int) rows.stream().filter(row -> "INVALID".equals(row.validationStatus())).count();
+        return new EmployeeBulkImportPreview(rows.size(), valid, duplicate, invalid, rows);
+    }
+
+    @Transactional
+    public EmployeeBulkImportResult confirmEmployeeBulkImport(String csvContent, Authentication caller) {
+        requireOrg(caller, "ORG.USER.MANAGE", true);
+        List<EmployeeBulkImportRow> rows = parseEmployeeBulkImport(csvContent, caller);
+        int created = 0;
+        int skipped = 0;
+        int failed = 0;
+        List<EmployeeBulkImportError> errors = new ArrayList<>();
+        for (EmployeeBulkImportRow row : rows) {
+            if ("INVALID".equals(row.validationStatus())) {
+                failed++;
+                errors.add(new EmployeeBulkImportError(row.rowNumber(), row.employeeCode(),
+                        row.message()));
+                continue;
+            }
+            if ("DUPLICATE".equals(row.validationStatus())) {
+                skipped++;
+                continue;
+            }
+            try {
+                Employee createdEmployee = createEmployee(row.employeeCode(), row.firstName(), row.lastName(), row.email(),
+                        row.employmentStartDate(), row.employmentEndDate(), null, null,
+                        row.roleCode(), row.teamId(), row.teamLeadTeamIds(), caller);
+                if ("INACTIVE".equals(row.employmentStatus())) {
+                    setEmployeeActive(createdEmployee.getId(), "\"" + createdEmployee.getRowVersion() + "\"",
+                            false, caller);
+                }
+                created++;
+            } catch (RuntimeException exception) {
+                failed++;
+                errors.add(new EmployeeBulkImportError(row.rowNumber(), row.employeeCode(),
+                        exception.getMessage()));
+            }
+        }
+        audit("EMPLOYEE_BULK_IMPORTED", "EMPLOYEE", null, null,
+                "created=" + created + ";skipped=" + skipped + ";failed=" + failed, caller);
+        return new EmployeeBulkImportResult(created, skipped, failed, errors);
+    }
+
+    private List<EmployeeBulkImportRow> parseEmployeeBulkImport(String csvContent, Authentication caller) {
+        if (csvContent == null || csvContent.isBlank()) {
+            throw validation("CSV content is required.");
+        }
+        List<String> lines = csvContent.replace("\r\n", "\n").replace("\r", "\n").lines()
+                .filter(line -> !line.isBlank()).toList();
+        if (lines.size() < 2) {
+            throw validation("CSV must include a header row and at least one employee row.");
+        }
+        List<String> headers = parseCsvLine(lines.getFirst()).stream()
+                .map(header -> header.trim().toLowerCase(Locale.ROOT)).toList();
+        Map<String, Integer> columns = new HashMap<>();
+        for (int i = 0; i < headers.size(); i++) columns.put(headers.get(i), i);
+        for (String required : List.of("employee_code", "first_name", "last_name", "email", "role")) {
+            if (!columns.containsKey(required)) {
+                throw validation("Missing required CSV header: " + required);
+            }
+        }
+
+        Set<String> seenCodes = new HashSet<>();
+        Set<String> seenEmails = new HashSet<>();
+        List<EmployeeBulkImportRow> rows = new ArrayList<>();
+        for (int i = 1; i < lines.size(); i++) {
+            int rowNumber = i + 1;
+            List<String> values = parseCsvLine(lines.get(i));
+            String code = csvValue(values, columns.get("employee_code"));
+            String firstName = csvValue(values, columns.get("first_name"));
+            String lastName = csvValue(values, columns.get("last_name"));
+            String email = csvValue(values, columns.get("email"));
+            String role = csvValue(values, columns.get("role")).toUpperCase(Locale.ROOT);
+            String teamCode = csvValue(values, columns.get("team_code"));
+            String leadTeamCodes = csvValue(values, columns.get("team_lead_team_codes"));
+            String startRaw = csvValue(values, columns.get("employment_start_date"));
+            String endRaw = csvValue(values, columns.get("employment_end_date"));
+            String status = csvValue(values, columns.get("status"));
+            if (status.isBlank()) status = "ACTIVE";
+
+            List<String> errors = new ArrayList<>();
+            if (code.isBlank() || code.length() > 40) errors.add("employee_code is required (max 40)");
+            if (firstName.isBlank() || firstName.length() > 100) errors.add("first_name is required (max 100)");
+            if (lastName.isBlank() || lastName.length() > 100) errors.add("last_name is required (max 100)");
+            if (email.isBlank() || email.length() > 254) errors.add("email is required (max 254)");
+            if (!Set.of("ADMIN", "MANAGER", "TEAM_LEAD", "MEMBER").contains(role)) {
+                errors.add("role must be ADMIN, MANAGER, TEAM_LEAD, or MEMBER");
+            }
+            if (!Set.of("ACTIVE", "INACTIVE").contains(status.toUpperCase(Locale.ROOT))) {
+                errors.add("status must be ACTIVE or INACTIVE");
+            }
+
+            LocalDate start = null;
+            if (!startRaw.isBlank()) {
+                try { start = LocalDate.parse(startRaw); }
+                catch (DateTimeParseException exception) { errors.add("employment_start_date must be YYYY-MM-DD"); }
+            }
+            LocalDate end = null;
+            if (!endRaw.isBlank()) {
+                try { end = LocalDate.parse(endRaw); }
+                catch (DateTimeParseException exception) { errors.add("employment_end_date must be YYYY-MM-DD"); }
+            }
+            if (start != null && end != null && end.isBefore(start)) {
+                errors.add("employment_end_date must not precede employment_start_date");
+            }
+
+            Long teamId = null;
+            if ("MEMBER".equals(role)) {
+                if (teamCode.isBlank()) errors.add("team_code is required for MEMBER");
+                else {
+                    Team team = teams.findByCodeIgnoreCase(teamCode).orElse(null);
+                    if (team == null || team.getStatus() != Team.Status.ACTIVE) {
+                        errors.add("team_code references an unknown or inactive team");
+                    } else teamId = team.getId();
+                }
+            }
+            List<Long> leadTeamIds = new ArrayList<>();
+            if ("TEAM_LEAD".equals(role)) {
+                if (leadTeamCodes.isBlank()) errors.add("team_lead_team_codes is required for TEAM_LEAD");
+                else {
+                    for (String leadCode : leadTeamCodes.split("[|;]")) {
+                        Team team = teams.findByCodeIgnoreCase(leadCode.trim()).orElse(null);
+                        if (team == null || team.getStatus() != Team.Status.ACTIVE) {
+                            errors.add("Unknown or inactive Team Lead team: " + leadCode.trim());
+                        } else leadTeamIds.add(team.getId());
+                    }
+                }
+            }
+
+            if (!code.isBlank()) {
+                if (!seenCodes.add(code.toUpperCase(Locale.ROOT))) errors.add("Duplicate employee_code in CSV");
+                if (employees.existsByEmployeeCodeIgnoreCase(code)) errors.add("Employee code already exists");
+            }
+            if (!email.isBlank()) {
+                if (!seenEmails.add(email.toLowerCase(Locale.ROOT))) errors.add("Duplicate email in CSV");
+                if (employees.existsByWorkEmailIgnoreCase(email)) errors.add("Email already exists");
+            }
+
+            String normalizedStatus = status.toUpperCase(Locale.ROOT);
+            if (!errors.isEmpty()) {
+                rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
+                        role, teamId, leadTeamIds.stream().distinct().toList(), start, end,
+                        normalizedStatus, "INVALID", String.join("; ", errors)));
+            } else if (employees.existsByEmployeeCodeIgnoreCase(code)
+                    || employees.existsByWorkEmailIgnoreCase(email)) {
+                rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
+                        role, teamId, leadTeamIds.stream().distinct().toList(), start, end,
+                        normalizedStatus, "DUPLICATE", "Employee already exists."));
+            } else {
+                rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
+                        role, teamId, leadTeamIds.stream().distinct().toList(), start, end,
+                        normalizedStatus, "VALID", "Ready to import."));
+            }
+        }
+        return rows;
+    }
+
+    private static List<String> parseCsvLine(String line) {
+        List<String> result = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (ch == '"') {
+                if (quoted && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else quoted = !quoted;
+            } else if (ch == ',' && !quoted) {
+                result.add(current.toString().trim());
+                current.setLength(0);
+            } else current.append(ch);
+        }
+        result.add(current.toString().trim());
+        return result;
+    }
+
+    private static String csvValue(List<String> values, Integer index) {
+        if (index == null || index >= values.size()) return "";
+        return values.get(index) == null ? "" : values.get(index).trim();
+    }
+
+    public record EmployeeBulkImportPreview(int totalRows, int validCount, int duplicateCount,
+                                            int invalidCount, List<EmployeeBulkImportRow> rows) {}
+    public record EmployeeBulkImportRow(int rowNumber, String employeeCode, String firstName,
+            String lastName, String email, String roleCode, Long teamId, List<Long> teamLeadTeamIds,
+            LocalDate employmentStartDate, LocalDate employmentEndDate, String employmentStatus,
+            String validationStatus, String message) {}
+    public record EmployeeBulkImportResult(int createdCount, int skippedCount, int failedCount,
+                                           List<EmployeeBulkImportError> errors) {}
+    public record EmployeeBulkImportError(int rowNumber, String employeeCode, String message) {}
+    @Transactional
+    public Employee createEmployee(String code, String firstName, String lastName, String email,
+            LocalDate employmentStart, LocalDate employmentEnd, LocalDate eligibleFrom,
+            LocalDate eligibleTo, String roleCode, Long teamId, List<Long> teamLeadTeamIds,
+            Authentication caller) {
+        String resolvedRole = (roleCode == null || roleCode.isBlank())
+                ? "MEMBER" : roleCode.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("MEMBER".equals(resolvedRole) && teamId == null) {
+            throw validation("Team Member employees must be assigned to a team.");
+        }
+        if ("TEAM_LEAD".equals(resolvedRole)
+                && (teamLeadTeamIds == null || teamLeadTeamIds.isEmpty())) {
+            throw validation("Team Lead employees must be assigned to at least one team.");
+        }
+        if (!"MEMBER".equals(resolvedRole) && !"TEAM_LEAD".equals(resolvedRole)
+                && (teamId != null || (teamLeadTeamIds != null && !teamLeadTeamIds.isEmpty()))) {
+            throw validation("Team assignments are only valid for Team Member and Team Lead roles.");
+        }
+
+        Employee saved = createEmployee(code, firstName, lastName, email, employmentStart,
+                employmentEnd, eligibleFrom, eligibleTo, resolvedRole, caller);
+        LocalDate assignmentStart = employmentStart != null ? employmentStart : businessDates.today();
+        if ("MEMBER".equals(resolvedRole)) {
+            addMembership(saved.getId(), teamId, assignmentStart, employmentEnd, caller);
+        } else if ("TEAM_LEAD".equals(resolvedRole)) {
+            for (Long leadTeamId : teamLeadTeamIds.stream().distinct().toList()) {
+                addMembership(saved.getId(), leadTeamId, assignmentStart, employmentEnd, caller);
+                Team leadTeam = teams.findById(leadTeamId)
+                        .orElseThrow(() -> notFound("Team not found."));
+                appointTeamLead(leadTeamId, "\"" + leadTeam.getRowVersion() + "\"",
+                        saved.getId(), assignmentStart, caller);
+            }
+        }
+        return saved;
+    }
+
     @Transactional
     public Employee createLegacyEmployee(String code, String displayName, String email,
             LocalDate employmentStart, LocalDate employmentEnd, boolean rotationEligible,
             Authentication caller) {
         String[] parts = legacyNameParts(displayName);
-        LocalDate eligibleFrom = rotationEligible ? employmentStart : null;
+        LocalDate eligibleFrom = rotationEligible && employmentStart != null ? employmentStart : null;
         LocalDate eligibleTo = rotationEligible ? employmentEnd : null;
         Employee employee = createEmployee(code, parts[0], parts[1], email, employmentStart,
                 employmentEnd, eligibleFrom, eligibleTo, caller);
@@ -188,7 +451,8 @@ public class OrganizationService {
             boolean rotationEligible, Authentication caller) {
         String[] parts = legacyNameParts(displayName);
         Employee employee = updateEmployee(employeeId, ifMatch, code, parts[0], parts[1], email,
-                employmentStart, employmentEnd, rotationEligible ? employmentStart : null,
+                employmentStart, employmentEnd,
+                rotationEligible && employmentStart != null ? employmentStart : null,
                 rotationEligible ? employmentEnd : null, caller);
         employee.preserveLegacyDisplayName(displayName);
         return employees.save(employee);
@@ -322,7 +586,8 @@ public class OrganizationService {
         }
         Employee employee = employees.findById(employeeId)
                 .orElseThrow(() -> notFound("Employee not found."));
-        if (effectiveFrom.isBefore(employee.getEmploymentStartDate())
+        if (employee.getEmploymentStartDate() != null
+                && effectiveFrom.isBefore(employee.getEmploymentStartDate())
                 || (employee.getEmploymentEndDate() != null
                 && (effectiveTo == null || effectiveTo.isAfter(employee.getEmploymentEndDate())))) {
             throw validation("Role assignment dates must remain within the employee's employment interval.");

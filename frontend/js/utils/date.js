@@ -23,6 +23,31 @@ export function getTodayIso() {
   return new Date().toISOString().slice(0, 10);
 }
 
+export function getTodayIsoInZone(timeZone) {
+  if (!timeZone) return getTodayIso();
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}`;
+  } catch {
+    return getTodayIso();
+  }
+}
+
+export function formatWeekday(isoDate) {
+  if (!isValidIsoDate(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
 export function addDaysIso(isoDate, delta) {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + delta);

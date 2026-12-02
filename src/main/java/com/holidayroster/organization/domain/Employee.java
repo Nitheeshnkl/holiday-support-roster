@@ -69,8 +69,9 @@ public class Employee {
         this.firstName = required(firstName, "firstName", 100);
         this.lastName = required(lastName, "lastName", 100);
         this.workEmail = required(workEmail, "workEmail", 254).toLowerCase(java.util.Locale.ROOT);
-        this.employmentStartDate = Objects.requireNonNull(employmentStartDate, "employmentStartDate");
-        if (employmentEndDate != null && employmentEndDate.isBefore(employmentStartDate)) {
+        this.employmentStartDate = employmentStartDate;
+        if (employmentStartDate != null && employmentEndDate != null
+                && employmentEndDate.isBefore(employmentStartDate)) {
             throw new IllegalArgumentException("employmentEndDate must not precede employmentStartDate.");
         }
         if (rotationEligibleTo != null && rotationEligibleFrom == null) {
@@ -120,7 +121,12 @@ public class Employee {
     public void updateProfile(String employeeCode, String firstName, String lastName, String workEmail,
                               LocalDate employmentStartDate, LocalDate employmentEndDate,
                               LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo, Instant now) {
-        if (!this.employmentStartDate.equals(employmentStartDate)) {
+        if (!Objects.equals(this.employmentStartDate, employmentStartDate)) {
+            if (this.employmentStartDate != null) {
+                throw new IllegalArgumentException("employmentStartDate is historical and cannot be changed.");
+            }
+        }
+        if (this.employmentStartDate != null && !this.employmentStartDate.equals(employmentStartDate)) {
             throw new IllegalArgumentException("employmentStartDate is historical and cannot be changed.");
         }
         if (this.employmentEndDate != null && employmentEndDate == null) {

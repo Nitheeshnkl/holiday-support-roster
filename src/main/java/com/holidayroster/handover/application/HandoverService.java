@@ -100,12 +100,26 @@ public class HandoverService {
     }
 
     @Transactional
-    public HandoverView create(long assignmentId, Long supersedesId, String summary,
+    public HandoverView create(Long assignmentId, Long supersedesId, String summary,
                                List<ItemInput> itemInputs, Authentication actor) {
         if (!authorization.hasPermission(actor, "HANDOVER.CREATE")) {
             throw new AccessDeniedException("Handover creation permission is required.");
         }
         UserAccount account = account(actor);
+        if (assignmentId == null) {
+            var published = assignments.findAll().stream()
+                    .filter(a -> Objects.equals(a.getEmployeeId(), account.getEmployeeId()))
+                    .filter(a -> a.getStatus() == Assignment.Status.PUBLISHED)
+                    .filter(a -> {
+                        RosterVersion v = versions.findById(a.getRosterVersionId()).orElse(null);
+                        return v != null && v.getStatus() == RosterVersion.Status.PUBLISHED;
+                    }).toList();
+            if (published.size() != 1) {
+                throw new OrganizationService.OrganizationValidationException(
+                        "A single published assignment could not be determined. Open the assignment first and retry.");
+            }
+            assignmentId = published.getFirst().getId();
+        }
         Assignment assignment = assignments.findById(assignmentId)
                 .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Assignment not found."));
         RosterVersion version = versions.findById(assignment.getRosterVersionId())

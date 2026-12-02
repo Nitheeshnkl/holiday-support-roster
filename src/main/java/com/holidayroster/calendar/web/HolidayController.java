@@ -44,6 +44,29 @@ public class HolidayController {
                 .toList(), PageMeta.from(result));
     }
 
+    @GetMapping("/recurring")
+    public RecurringHolidayList recurring(
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate,
+            Authentication authentication) {
+        java.time.LocalDate from = fromDate == null
+                ? java.time.LocalDate.now().minusYears(1) : fromDate;
+        java.time.LocalDate to = toDate == null
+                ? java.time.LocalDate.now().plusYears(2) : toDate;
+        if (to.isBefore(from)) {
+            throw new com.holidayroster.organization.application.OrganizationService.OrganizationValidationException(
+                    "toDate must not precede fromDate.");
+        }
+        java.util.List<RecurringHolidayView> items = new java.util.ArrayList<>();
+        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+            if (com.holidayroster.calendar.application.RecurringHolidayPolicy.isRecurringHoliday(date)) {
+                items.add(new RecurringHolidayView(date,
+                        com.holidayroster.calendar.application.RecurringHolidayPolicy.classification(date)));
+            }
+        }
+        return new RecurringHolidayList(items);
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<HolidayView> getById(@PathVariable long id, Authentication authentication) {
         Holiday holiday = service.getById(id, authentication);
@@ -141,6 +164,7 @@ public class HolidayController {
             String description,
             String category,
             LocalDate holidayDate,
+            String recurringClassification,
             int primaryCount,
             int standbyCount,
             LocalDateTime dutyWindowStart,
@@ -150,13 +174,17 @@ public class HolidayController {
             long rowVersion) {
         static HolidayView from(Holiday holiday, java.util.List<String> assignedEmployeeNames) {
             return new HolidayView(holiday.getId(), holiday.getName(), holiday.getDescription(),
-                    holiday.getCategory(), holiday.getHolidayDate(), holiday.getPrimaryCount(),
+                    holiday.getCategory(), holiday.getHolidayDate(),
+                    com.holidayroster.calendar.application.RecurringHolidayPolicy.classification(holiday.getHolidayDate()),
+                    holiday.getPrimaryCount(),
                     holiday.getStandbyCount(), holiday.getDutyWindowStart(), holiday.getDutyWindowEnd(),
                     holiday.getStatus().name(), assignedEmployeeNames, holiday.getRowVersion());
         }
     }
 
     public record HolidayList(List<HolidayView> items, PageMeta page) { }
+    public record RecurringHolidayView(LocalDate holidayDate, String classification) { }
+    public record RecurringHolidayList(List<RecurringHolidayView> items) { }
 
     public record PageMeta(int number, int size, long totalElements, int totalPages) {
         static PageMeta from(Page<?> page) {

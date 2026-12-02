@@ -15,6 +15,7 @@ public interface TeamRepository extends Repository<Team, Long> {
     Page<Team> findAll(Pageable pageable);
     Page<Team> findByIdIn(java.util.Collection<Long> ids, Pageable pageable);
     Optional<Team> findById(Long id);
+    Optional<Team> findByCodeIgnoreCase(String code);
     boolean existsById(Long id);
     boolean existsByCodeIgnoreCase(String code);
     boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);

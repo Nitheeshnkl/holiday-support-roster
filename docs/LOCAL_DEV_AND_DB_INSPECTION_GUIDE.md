@@ -23,7 +23,19 @@ INITIAL_ADMIN_EMAIL=<local-admin-email>
 INITIAL_ADMIN_PASSWORD=<12-to-72-byte-password>
 INITIAL_ADMIN_NAME=<local-admin-display-name>
 APP_BOOTSTRAP_ADMIN_ENABLED=false
+EMAIL_PROVIDER=mailtrap
+EMAIL_HOST=sandbox.smtp.mailtrap.io
+EMAIL_PORT=2525
+EMAIL_USERNAME=<mailtrap-sandbox-username>
+EMAIL_PASSWORD=<mailtrap-sandbox-password>
+EMAIL_FROM=no-reply@example.com
+EMAIL_FROM_NAME=Holiday Roster
+EMAIL_SECURE=false
+APP_PUBLIC_BASE_URL=http://localhost:4174
+INVITATION_TOKEN_EXPIRY=86400
 ```
+
+Use `EMAIL_PROVIDER=smtp` with `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USERNAME`, and `EMAIL_PASSWORD` for production SMTP later. Mailtrap values must come from the Mailtrap Email Sandbox inbox, never from source control.
 
 ## 3. Starting the Application in Dev Mode (2 Terminals)
 
@@ -45,7 +57,7 @@ PORT=4174 BACKEND_URL=http://127.0.0.1:8080 node frontend/dev-preview.mjs
 
 ## 4. Running Automated Tests
 ```bash
-# Backend unit & WebMvc tests (78 tests)
+# Backend unit, WebMvc, and MySQL integration tests
 mvn test
 
 # Frontend unit & contract tests (18 tests)

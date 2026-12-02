@@ -8,6 +8,14 @@ export function listHolidays({ fromDate, toDate, page = 0, pageSize = 25, signal
   });
 }
 
+export function listRecurringHolidays({ fromDate, toDate, signal } = {}) {
+  return apiRequest('/holidays/recurring', {
+    method: 'GET',
+    query: { fromDate, toDate },
+    signal,
+  });
+}
+
 export function getHoliday(holidayId, { signal } = {}) {
   return apiRequest(`/holidays/${encodeURIComponent(holidayId)}`, {
     method: 'GET',

@@ -234,10 +234,10 @@ class MySqlPersistenceIntegrationTest {
         var applied = Arrays.stream(flyway.info().applied())
                 .filter(migration -> migration.getVersion() != null)
                 .toList();
-        assertThat(applied).hasSize(26);
+        assertThat(applied).hasSize(27);
         assertThat(applied).extracting(migration -> migration.getVersion().getVersion())
                 .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
-                        "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26");
+                        "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27");
         assertThat(applied).allSatisfy(migration -> assertThat(migration.getState()).isEqualTo(MigrationState.SUCCESS));
 
         assertTableExists("audit_event");

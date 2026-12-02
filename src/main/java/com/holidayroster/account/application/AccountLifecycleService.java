@@ -102,11 +102,17 @@ public class AccountLifecycleService {
         }
         String token = randomToken();
         consumeExistingTokens(account.getId(), "INVITATION");
-        insertToken(account.getId(), "INVITATION", token, 24 * 3600L);
+        long invitationExpirySeconds = emailDelivery.invitationExpirySeconds();
+        insertToken(account.getId(), "INVITATION", token, invitationExpirySeconds);
+        String greeting = employees.findById(employeeId).map(Employee::getDisplayName)
+                .map(name -> "Hello " + name + ",").orElse("Hello,");
         enqueueAccountEmail(account, "ACCOUNT_INVITATION",
                 "account-invitation-" + sha256Hex(idempotencyKey),
                 "Holiday roster account invitation",
-                "Activate your account within 24 hours: " + emailDelivery.actionUrl("/activate", token));
+                greeting + "\n\nYou have been invited to Holiday Roster.\n"
+                        + "Activate your account within " + Math.max(1, invitationExpirySeconds / 3600)
+                        + " hour(s): " + emailDelivery.actionUrl("/activate", token)
+                        + "\n\nOpen the activation link, create a secure password, and sign in.");
         appendAudit(actor, "ACCOUNT_INVITATION_ISSUED", "USER_ACCOUNT", account.getId(),
                 "employeeId=" + employeeId);
     }

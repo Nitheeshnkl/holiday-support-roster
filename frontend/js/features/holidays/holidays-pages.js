@@ -1,5 +1,5 @@
 import { el, clear } from '../../utils/dom.js';
-import { formatIsoDate, formatDateTimeUtc, formatMonthHeading, toDateTimeLocalValue, fromDateTimeLocalValue } from '../../utils/date.js';
+import { formatIsoDate, formatDateTimeUtc, formatMonthHeading, formatWeekday, getTodayIsoInZone, toDateTimeLocalValue, fromDateTimeLocalValue } from '../../utils/date.js';
 import { bindFormValidation, applyServerFieldErrors, clearServerFieldErrors } from '../../utils/validation.js';
 import { createField } from '../../components/form-controls.js';
 import { createAlert, createEmptyState, createSkeleton, showToast } from '../../components/alert.js';
@@ -392,14 +392,36 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
     clear(listHost);
     listHost.appendChild(createSkeleton({ rows: 5, label: 'Loading holidays…' }));
     try {
-      const data = await holidaysApi.listHolidays({
-        fromDate: fromDate || undefined,
-        toDate: toDate || undefined,
-        page,
-        pageSize,
-        signal,
-      });
+      const [data, recurring] = await Promise.all([
+        holidaysApi.listHolidays({
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
+          page,
+          pageSize,
+          signal,
+        }),
+        holidaysApi.listRecurringHolidays({
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
+          signal,
+        }).catch(() => ({ items: [] })),
+      ]);
       if (signal?.aborted) return;
+      const recurringItems = (recurring?.items || []).map((item) => ({
+        id: `recurring-${item.holidayDate}`,
+        name: item.classification.replaceAll('_', ' ').toLowerCase()
+          .replace(/^\w/, (letter) => letter.toUpper()),
+        holidayDate: item.holidayDate,
+        recurringClassification: item.classification,
+        primaryCount: 0,
+        standbyCount: 0,
+        status: 'ACTIVE',
+      }));
+      const existingDates = new Set((data?.items || []).map((item) => item.holidayDate));
+      data.items = [
+        ...(data?.items || []),
+        ...recurringItems.filter((item) => !existingDates.has(item.holidayDate)),
+      ];
       latestData = data;
       renderData(data);
     } catch (err) {
@@ -421,13 +443,23 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
   await load();
 }
 
-export async function renderHolidayDetailPage({ container, params, navigate, signal }) {
+export async function renderHolidayDetailPage({ container, params, query, navigate, signal }) {
   const isNew = !params?.holidayId;
   const canManage = hasPermission('CALENDAR.MANAGE');
   const host = el('div', { className: 'stack' });
   container.appendChild(host);
   let employeeOptions = [];
   let teamOptions = [];
+  let defaultHolidayDate = '';
+  if (isNew) {
+    const inheritedDate = String(query?.get('date') || '').trim();
+    try {
+      const settings = await employeesApi.getOrganizationSettings({ signal });
+      defaultHolidayDate = inheritedDate || getTodayIsoInZone(settings?.timezoneId);
+    } catch {
+      defaultHolidayDate = inheritedDate || getTodayIsoInZone();
+    }
+  }
   if (canManage) {
     try {
       const [employeesRes, teamsRes] = await Promise.all([
@@ -437,7 +469,7 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
           : Promise.resolve({ items: [] }),
       ]);
       employeeOptions = (employeesRes?.items || []).map((employee) =>
-        ({ value: String(employee.id), label: employee.displayName || employee.employeeCode || `Employee #${employee.id}` }));
+        ({ value: String(employee.id), label: `${employee.displayName || employee.employeeCode || `Employee #${employee.id}`} · ${employee.employeeCode || ''}` }));
       teamOptions = (teamsRes?.items || []).map((team) =>
         ({ value: String(team.id), label: team.name || `Team #${team.id}` }));
     } catch (err) {
@@ -540,7 +572,7 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
         name: 'holidayDate',
         label: 'Holiday date',
         type: 'date',
-        value: existing?.holidayDate || '',
+        value: existing?.holidayDate || defaultHolidayDate,
         required: true,
       }),
       createField({
@@ -614,7 +646,15 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
           'label',
           { className: 'field' },
           el('span', { className: 'field__label' }, 'Directly assigned employees'),
+          el('input', {
+            id: 'manual-employee-search',
+            type: 'search',
+            className: 'input',
+            placeholder: 'Search employee name or code',
+            'aria-label': 'Search eligible employees',
+          }),
           el('select', {
+            id: 'manualEmployeeIds',
             name: 'manualEmployeeIds',
             className: 'select',
             multiple: true,
@@ -682,6 +722,58 @@ export async function renderHolidayDetailPage({ container, params, navigate, sig
   );
 
   host.append(header, policyAlert, form);
+
+  const holidayDateInput = form.elements.namedItem('holidayDate');
+  const weekdayText = el('p', { id: 'holiday-weekday', className: 'muted', 'aria-live': 'polite' },
+    holidayDateInput?.value ? `Weekday: ${formatWeekday(holidayDateInput.value)}` : '');
+  form.insertBefore(weekdayText, form.querySelector('.field-group') || form.firstChild);
+  holidayDateInput?.addEventListener('change', () => {
+    weekdayText.textContent = holidayDateInput.value
+      ? `Weekday: ${formatWeekday(holidayDateInput.value)}`
+      : 'Select a holiday date';
+  }, { signal });
+
+  if (isNew) {
+    const modeSelect = form.elements.namedItem('assignmentMode');
+    const teamSelect = form.elements.namedItem('assignmentTeamId');
+    const employeeSelect = form.querySelector('#manualEmployeeIds');
+    const employeeSearch = form.querySelector('#manual-employee-search');
+    let allEmployeeOptions = [...employeeOptions];
+
+    const syncEmployeeOptions = () => {
+      const query = String(employeeSearch?.value || '').trim().toLowerCase();
+      const mode = String(modeSelect?.value || 'SYSTEM');
+      const manualArea = employeeSelect?.closest('.field');
+      if (manualArea) manualArea.hidden = mode !== 'MANUAL';
+      if (teamSelect?.closest('.field')) teamSelect.closest('.field').hidden = mode !== 'MANUAL';
+      if (!employeeSelect) return;
+      const selected = new Set(Array.from(employeeSelect.selectedOptions).map((option) => option.value));
+      const filtered = allEmployeeOptions.filter((option) =>
+        !query || option.label.toLowerCase().includes(query));
+      employeeSelect.replaceChildren(...filtered.map((option) =>
+        el('option', { value: option.value, selected: selected.has(option.value) }, option.label)));
+    };
+
+    modeSelect?.addEventListener('change', syncEmployeeOptions, { signal });
+    employeeSearch?.addEventListener('input', syncEmployeeOptions, { signal });
+    teamSelect?.addEventListener('change', async () => {
+      const teamId = teamSelect.value ? Number(teamSelect.value) : null;
+      try {
+        const result = teamId
+          ? await employeesApi.listEmployees({ page: 0, pageSize: 100, active: true, teamId, signal })
+          : await employeesApi.listEmployees({ page: 0, pageSize: 100, active: true, signal });
+        allEmployeeOptions = (result?.items || []).map((employee) =>
+          ({ value: String(employee.id), label: `${employee.displayName || employee.employeeCode || `Employee #${employee.id}`} · ${employee.employeeCode || ''}` }));
+        syncEmployeeOptions();
+      } catch (err) {
+        if (!isAbortError(err)) {
+          clear(errorBox);
+          errorBox.appendChild(createAlert({ variant: 'error', title: 'Unable to filter employees', message: err.message, correlationId: err.correlationId }));
+        }
+      }
+    }, { signal });
+    syncEmployeeOptions();
+  }
 
   bindFormValidation(form, {
     signal,

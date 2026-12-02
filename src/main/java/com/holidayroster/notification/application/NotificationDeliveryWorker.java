@@ -38,7 +38,7 @@ public class NotificationDeliveryWorker {
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         java.time.LocalDate targetDate = java.time.LocalDate.ofInstant(clock.instant(), java.time.ZoneOffset.UTC).plusDays(2);
         jdbc.query("""
-                select distinct h.id holiday_id, h.name holiday_name, h.holiday_date,
+                select distinct h.id holiday_id, h.holiday_name holiday_name, h.holiday_date,
                        ua.id recipient_account_id, ua.email
                 from assignment a
                 join roster_slot s on s.id = a.roster_slot_id
