@@ -91,7 +91,7 @@ public class InitialAdminBootstrapRunner implements ApplicationRunner {
 
         // Safety verification: confirm database target is local development database on loopback interface
         boolean isLocalHost = datasourceUrl != null && (datasourceUrl.contains("127.0.0.1") || datasourceUrl.contains("localhost"));
-        boolean isDevDatabase = datasourceUrl != null && datasourceUrl.contains("holiday_roster_dev");
+        boolean isDevDatabase = DevRoleAccountsRunner.isLocalDevDatabase(datasourceUrl);
         if (!isLocalHost || !isDevDatabase) {
             log.warn("Initial administrator bootstrap aborted: target database URL must be a local development database (127.0.0.1 or localhost / holiday_roster_dev).");
             return;

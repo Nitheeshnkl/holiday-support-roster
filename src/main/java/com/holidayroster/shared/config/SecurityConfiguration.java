@@ -2,6 +2,7 @@ package com.holidayroster.shared.config;
 
 import com.holidayroster.shared.web.ApiError;
 import com.holidayroster.shared.web.CorrelationIdFilter;
+import com.holidayroster.account.security.AuthenticationDiagnosticLogger;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -36,6 +37,7 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import tools.jackson.databind.json.JsonMapper;
+import org.springframework.security.web.csrf.CsrfException;
 
 @Configuration
 @EnableMethodSecurity
@@ -86,8 +88,7 @@ public class SecurityConfiguration {
                 writeError(request, response, objectMapper, 401,
                         "UNAUTHORIZED", "Authentication required.");
         AccessDeniedHandler accessDeniedHandler = (request, response, exception) ->
-                writeError(request, response, objectMapper, 403,
-                        "FORBIDDEN", "Access denied.");
+                writeAccessDenied(request, response, objectMapper, exception);
 
         http
                 .cors(AbstractHttpConfigurer::disable)
@@ -139,5 +140,21 @@ public class SecurityConfiguration {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         objectMapper.writeValue(response.getOutputStream(), new ApiError(
                 code, message, null, CorrelationIdFilter.getCorrelationId(request), Instant.now()));
+    }
+
+    private static void writeAccessDenied(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            JsonMapper objectMapper,
+            org.springframework.security.access.AccessDeniedException exception) throws IOException {
+        if (exception instanceof CsrfException) {
+            AuthenticationDiagnosticLogger.csrf(
+                    CorrelationIdFilter.getCorrelationId(request), null, false);
+            writeError(request, response, objectMapper, 403,
+                    "FORBIDDEN", "CSRF validation failed.");
+            return;
+        }
+        writeError(request, response, objectMapper, 403,
+                "FORBIDDEN", "Access denied.");
     }
 }

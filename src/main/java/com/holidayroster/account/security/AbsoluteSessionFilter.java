@@ -2,6 +2,7 @@ package com.holidayroster.account.security;
 
 import com.holidayroster.shared.web.ApiError;
 import com.holidayroster.shared.web.CorrelationIdFilter;
+import com.holidayroster.account.security.AuthenticationDiagnosticLogger;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,6 +44,9 @@ public final class AbsoluteSessionFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
+        AuthenticationDiagnosticLogger.stage("AUTH_SESSION_VALIDATION", CorrelationIdFilter.getCorrelationId(request),
+                "SESSION_VALIDATION", "SUCCESS", authentication.getName(), null,
+                "AbsoluteSessionFilter", 200);
 
         Instant authenticatedAt = session.getAttribute(AUTHENTICATED_AT_ATTRIBUTE) instanceof Instant saved
                 ? saved : Instant.ofEpochMilli(session.getCreationTime());
@@ -50,6 +54,9 @@ public final class AbsoluteSessionFilter extends OncePerRequestFilter {
             session.setAttribute(AUTHENTICATED_AT_ATTRIBUTE, authenticatedAt);
         }
         if (!clock.instant().isBefore(authenticatedAt.plus(lifetime))) {
+            AuthenticationDiagnosticLogger.stage("AUTH_SESSION_VALIDATION", CorrelationIdFilter.getCorrelationId(request),
+                    "SESSION_VALIDATION", "FAILURE", authentication.getName(),
+                    null, "AbsoluteSessionFilter", 401);
             SecurityContextHolder.clearContext();
             sessions.removeSessionInformation(session.getId());
             session.invalidate();

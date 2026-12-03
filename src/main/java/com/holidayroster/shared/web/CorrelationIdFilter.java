@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.UUID;
+import com.holidayroster.account.security.AuthenticationDiagnosticLogger;
+import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -30,7 +32,12 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
         }
         request.setAttribute(ATTRIBUTE_NAME, correlationId);
         response.setHeader(HEADER_NAME, correlationId);
-        filterChain.doFilter(request, response);
+        MDC.put(AuthenticationDiagnosticLogger.REQUEST_ID_MDC_KEY, correlationId);
+        try {
+            filterChain.doFilter(request, response);
+        } finally {
+            MDC.remove(AuthenticationDiagnosticLogger.REQUEST_ID_MDC_KEY);
+        }
     }
 
     public static String getCorrelationId(HttpServletRequest request) {

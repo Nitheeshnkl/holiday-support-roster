@@ -33,12 +33,36 @@ public class AccountUserDetailsService implements UserDetailsService {
         this.businessDates = businessDates;
     }
     @Override public UserDetails loadUserByUsername(String username) {
+        AuthenticationDiagnosticLogger.stage("AUTH_USER_LOOKUP_STARTED", null, "USER_LOOKUP", "SUCCESS",
+                username, null, "AccountUserDetailsService", null);
         UserAccountRepository repository = accounts.getIfAvailable();
         if (repository == null) throw new UsernameNotFoundException("Account authentication is not configured.");
         UserAccount account = repository.findByUsernameIgnoreCase(username)
                 .or(() -> repository.findByEmailIgnoreCase(username))
-                .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials."));
-        if (!account.isActive() || account.isLoginLocked(clock.instant())) {
+                .orElseThrow(() -> {
+                    AuthenticationDiagnosticLogger.stage("AUTH_USER_LOOKUP_COMPLETED", null,
+                            "USER_LOOKUP", "FAILURE", username,
+                            new UsernameNotFoundException("Account not found."),
+                            "AccountUserDetailsService", 401);
+                    return new UsernameNotFoundException("Invalid credentials.");
+                });
+        AuthenticationDiagnosticLogger.stage("AUTH_USER_LOOKUP_COMPLETED", null, "USER_LOOKUP", "SUCCESS",
+                account.getUsername(), null, "AccountUserDetailsService", null);
+        if (!account.isActive()) {
+            AuthenticationDiagnosticLogger.stage("AUTH_ACCOUNT_STATUS_VALIDATION", null,
+                    "ACCOUNT_STATUS", "FAILURE", account.getUsername(),
+                    new UsernameNotFoundException("Account is disabled."),
+                    "AccountUserDetailsService", 401);
+            throw new UsernameNotFoundException("Invalid credentials.");
+        }
+        AuthenticationDiagnosticLogger.stage("AUTH_ACCOUNT_STATUS_VALIDATION", null,
+                "ACCOUNT_STATUS", "SUCCESS", account.getUsername(), null,
+                "AccountUserDetailsService", null);
+        if (account.isLoginLocked(clock.instant())) {
+            AuthenticationDiagnosticLogger.stage("AUTH_ACCOUNT_STATUS_VALIDATION", null,
+                    "ACCOUNT_LOCK", "FAILURE", account.getUsername(),
+                    new UsernameNotFoundException("Account is temporarily locked."),
+                    "AccountUserDetailsService", 401);
             throw new UsernameNotFoundException("Invalid credentials.");
         }
         EmployeeRepository employeeRepository = employees.getIfAvailable();

@@ -11,7 +11,7 @@ app:
   dev:
     test-accounts:
       enabled: ${APP_DEV_TEST_ACCOUNTS_ENABLED:true}
-      password: ${DEV_TEST_ACCOUNTS_PASSWORD:DevRoster#2026!}
+      password: ${DEV_TEST_ACCOUNTS_PASSWORD:}
 
 logging:
   level:

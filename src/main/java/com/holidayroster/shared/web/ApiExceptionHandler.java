@@ -21,6 +21,7 @@ import com.holidayroster.account.application.AccountPasswordService;
 import com.holidayroster.account.security.LoginThrottleService;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import com.holidayroster.account.security.AuthenticationDiagnosticLogger;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -72,6 +73,9 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> handleUnexpected(Exception exception, HttpServletRequest request) {
+        AuthenticationDiagnosticLogger.unexpected("AUTH_LOGIN_FAILURE",
+                CorrelationIdFilter.getCorrelationId(request), "SYSTEM",
+                null, exception, "ApiExceptionHandler", 500);
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
                 "An unexpected error occurred.", null, request);
     }
@@ -112,6 +116,9 @@ public class ApiExceptionHandler {
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<ApiError> handleAuthenticationFailure(
             AuthenticationException exception, HttpServletRequest request) {
+        AuthenticationDiagnosticLogger.stage("AUTH_LOGIN_FAILURE", CorrelationIdFilter.getCorrelationId(request),
+                "AUTHENTICATION_PROVIDER", "FAILURE", null, exception,
+                "ApiExceptionHandler", 401);
         return response(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED",
                 "Invalid username or password.", null, request);
     }

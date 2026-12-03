@@ -232,7 +232,13 @@ public class DevRoleAccountsRunner implements ApplicationRunner {
     public static boolean isLocalDevDatabase(String url) {
         if (url == null) return false;
         String lower = url.toLowerCase(Locale.ROOT);
-        return (lower.contains("127.0.0.1") || lower.contains("localhost"))
-                && lower.contains("holiday_roster_dev");
+        if (!lower.contains("127.0.0.1") && !lower.contains("localhost")) return false;
+        int databaseMarker = lower.indexOf("/holiday_roster_dev");
+        if (databaseMarker < 0) return false;
+        int databaseEnd = lower.length();
+        int queryMarker = lower.indexOf('?', databaseMarker);
+        if (queryMarker >= 0) databaseEnd = queryMarker;
+        String databaseName = lower.substring(databaseMarker + 1, databaseEnd);
+        return databaseName.matches("holiday_roster_dev(?:[_-][a-z0-9]+)*");
     }
 }

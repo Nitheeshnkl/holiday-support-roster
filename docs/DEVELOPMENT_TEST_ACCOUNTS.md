@@ -6,10 +6,10 @@ This document describes the **local-development-only** test accounts provisioned
 
 | Role | Email | Username | Development Password | Primary Scope / Notes |
 |---|---|---|---|---|
-| **ADMIN** | `admin@roster.local` | `dev_admin` | `DevRoster#2026!` | `SCOPE:ORG` — Organization admin (excluded from Primary/Standby duty) |
-| **MANAGER** | `manager@roster.local` | `dev_manager` | `DevRoster#2026!` | `SCOPE:ORG`, `SCOPE:REPLACEMENT:ORGANISATION` — Org-wide replacement approval |
-| **TEAM_LEAD** | `tl@roster.local` | `dev_tl` | `DevRoster#2026!` | `SCOPE:TEAM:<teamId>` — Assigned Team Lead for `DEV-CORE` (`Dev Core Team`) |
-| **MEMBER** | `member@roster.local` | `dev_member` | `DevRoster#2026!` | `SCOPE:OWN:<employeeId>` — Regular support member in `DEV-CORE` |
+| **ADMIN** | `admin@roster.local` | `dev_admin` | Set in `.env` as `DEV_TEST_ACCOUNTS_PASSWORD` | `SCOPE:ORG` — Organization admin (excluded from Primary/Standby duty) |
+| **MANAGER** | `manager@roster.local` | `dev_manager` | Set in `.env` as `DEV_TEST_ACCOUNTS_PASSWORD` | `SCOPE:ORG`, `SCOPE:REPLACEMENT:ORGANISATION` — Org-wide replacement approval |
+| **TEAM_LEAD** | `tl@roster.local` | `dev_tl` | Set in `.env` as `DEV_TEST_ACCOUNTS_PASSWORD` | `SCOPE:TEAM:<teamId>` — Assigned Team Lead for `DEV-CORE` (`Dev Core Team`) |
+| **MEMBER** | `member@roster.local` | `dev_member` | Set in `.env` as `DEV_TEST_ACCOUNTS_PASSWORD` | `SCOPE:OWN:<employeeId>` — Regular support member in `DEV-CORE` |
 
 > **Existing Admin Preserved:** Your existing `Mukesh` administrator account is never modified or overwritten.
 
@@ -18,7 +18,7 @@ This document describes the **local-development-only** test accounts provisioned
 - Implemented in `com.holidayroster.account.bootstrap.DevRoleAccountsRunner` (`@Profile("local")`, `@Order(200)`).
 - Enabled via `application-local.yaml`:
   - `app.dev.test-accounts.enabled` (`APP_DEV_TEST_ACCOUNTS_ENABLED`, default `true` in `local` profile only)
-  - `app.dev.test-accounts.password` (`DEV_TEST_ACCOUNTS_PASSWORD`, default `DevRoster#2026!` in `local` profile only)
+  - `app.dev.test-accounts.password` (`DEV_TEST_ACCOUNTS_PASSWORD`; must be configured in `.env`)
 - **Idempotent:** On every startup, `DevRoleAccountsRunner` checks for each account by email/username/employee and only creates missing records. Passwords, roles, and existing user accounts are never overwritten on restart.
 - **Password Encoding:** Uses the application's `BCryptPasswordEncoder` and activates the accounts in `user_account` with exactly one active primary role in `user_role_assignment`.
 

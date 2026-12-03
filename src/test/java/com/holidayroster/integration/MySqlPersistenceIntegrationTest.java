@@ -59,9 +59,12 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.core.env.Environment;
+import tools.jackson.databind.json.JsonMapper;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -156,6 +159,9 @@ class MySqlPersistenceIntegrationTest {
 
     @Autowired
     MockMvc mockMvc;
+
+    @Autowired
+    JsonMapper jsonMapper;
 
     @Autowired
     AuthenticationManager authenticationManager;
@@ -945,6 +951,156 @@ class MySqlPersistenceIntegrationTest {
             assertThat(result.getResponse().getContentAsString()).contains("\"ROLE_" + role + "\"");
         }
     }
+
+    @Test
+    @Order(15)
+    void initialAdminAndDemoMemberAccountsAuthenticateWithTheirAssignedRoles() throws Exception {
+        LoginFixture initialAdmin = provisionLoginAccount("ADMIN", "initial-admin");
+        LoginFixture demoMember = provisionLoginAccount("MEMBER", "demo-member");
+
+        MvcResult adminLogin = performLogin(initialAdmin.username(), initialAdmin.password());
+        assertThat(adminLogin.getResponse().getStatus()).isEqualTo(200);
+        assertThat(adminLogin.getResponse().getContentAsString()).contains("\"ROLE_ADMIN\"");
+
+        MvcResult memberLogin = performLogin(demoMember.email(), demoMember.password());
+        assertThat(memberLogin.getResponse().getStatus()).isEqualTo(200);
+        assertThat(memberLogin.getResponse().getContentAsString()).contains("\"ROLE_MEMBER\"");
+    }
+
+    @Test
+    @Order(16)
+    void invalidPasswordAndUnknownAccountReturnUnauthorized() throws Exception {
+        LoginFixture account = provisionLoginAccount("MEMBER", "invalid-password");
+
+        assertThat(performLogin(account.username(), "WrongPassword#2026").getResponse().getStatus())
+                .isEqualTo(401);
+        assertThat(performLogin("missing-" + UUID.randomUUID(), account.password()).getResponse().getStatus())
+                .isEqualTo(401);
+    }
+
+    @Test
+    @Order(17)
+    void disabledAccountCannotAuthenticate() throws Exception {
+        LoginFixture account = provisionLoginAccount("MEMBER", "disabled-account");
+        jdbc.update("UPDATE user_account SET account_status = 'DISABLED' WHERE id = ?", account.accountId());
+
+        assertThat(performLogin(account.username(), account.password()).getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    @Order(18)
+    void missingAndInvalidCsrfTokensAreRejectedForLogin() throws Exception {
+        String requestBody = """
+                {"username":"unused","password":"unused"}
+                """;
+        mockMvc.perform(post("/api/v2/session/login")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+
+        mockMvc.perform(post("/api/v2/session/login")
+                        .header("X-CSRF-TOKEN", "invalid-csrf-token")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+    }
+
+    @Test
+    @Order(19)
+    void authenticatedSessionPersistsUntilLogoutAndIsRejectedAfterward() throws Exception {
+        LoginFixture account = provisionLoginAccount("ADMIN", "session-lifecycle");
+        MvcResult csrfBootstrap = mockMvc.perform(get("/api/v2/session/csrf"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn();
+        MockHttpSession csrfSession = (MockHttpSession) csrfBootstrap.getRequest().getSession(false);
+        String csrfToken = jsonMapper.readTree(csrfBootstrap.getResponse().getContentAsString())
+                .get("csrfToken").asString();
+
+        MvcResult login = mockMvc.perform(post("/api/v2/session/login")
+                        .session(csrfSession)
+                        .header("X-CSRF-TOKEN", csrfToken)
+                        .with(request -> {
+                            request.setRemoteAddr("login-session-" + UUID.randomUUID());
+                            return request;
+                        })
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","password":"%s"}
+                                """.formatted(account.username(), account.password())))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn();
+        MockHttpSession authenticatedSession = (MockHttpSession) login.getRequest().getSession(false);
+        String authenticatedCsrf = jsonMapper.readTree(login.getResponse().getContentAsString())
+                .get("csrfToken").asString();
+
+        mockMvc.perform(get("/api/v2/session/me").session(authenticatedSession))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
+                        "$.user.roles[0]").value("ROLE_ADMIN"));
+
+        mockMvc.perform(post("/api/v2/session/logout")
+                        .session(authenticatedSession)
+                        .header("X-CSRF-TOKEN", authenticatedCsrf))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNoContent());
+
+        mockMvc.perform(get("/api/v2/session/me").session(authenticatedSession))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+    }
+
+    @Test
+    @Order(20)
+    void roleAuthoritiesRemainEnforcedAfterLogin() throws Exception {
+        LoginFixture admin = provisionLoginAccount("ADMIN", "authorization-admin");
+        LoginFixture member = provisionLoginAccount("MEMBER", "authorization-member");
+        MockHttpSession adminSession = authenticatedSession(admin);
+        MockHttpSession memberSession = authenticatedSession(member);
+
+        mockMvc.perform(get("/api/v2/employees").session(adminSession))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+        mockMvc.perform(get("/api/v2/employees").session(memberSession))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+    }
+
+    private LoginFixture provisionLoginAccount(String role, String label) {
+        Instant now = Instant.now();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDateTime nowUtc = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+        String suffix = UUID.randomUUID().toString();
+        String username = label + "-" + suffix;
+        String email = suffix + "@example.test";
+        String password = "IntegrationLogin#2026";
+        long employeeId = insertEmployee("LG-" + suffix.substring(0, 8), "Login", email, nowUtc);
+        long accountId = insertAccount(employeeId, username, email, nowUtc);
+        jdbc.update("""
+                UPDATE user_account
+                SET password_hash = ?, account_status = 'ACTIVE', password_changed_at_utc = ?
+                WHERE id = ?
+                """, passwordEncoder.encode(password), nowUtc, accountId);
+        assignRole(accountId, accountId, role, today, nowUtc);
+        return new LoginFixture(accountId, username, email, password);
+    }
+
+    private MvcResult performLogin(String username, String password) throws Exception {
+        return mockMvc.perform(post("/api/v2/session/login")
+                        .with(csrf())
+                        .with(request -> {
+                            request.setRemoteAddr("login-test-" + UUID.randomUUID());
+                            return request;
+                        })
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"%s","password":"%s"}
+                                """.formatted(username, password)))
+                .andReturn();
+    }
+
+    private MockHttpSession authenticatedSession(LoginFixture account) throws Exception {
+        MvcResult result = performLogin(account.username(), account.password());
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+
+    private record LoginFixture(long accountId, String username, String email, String password) { }
 
     private MvcResult resetRequest(String email, String remoteAddress) throws Exception {
         return mockMvc.perform(post("/api/v2/password-reset-requests")
