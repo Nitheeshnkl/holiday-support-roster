@@ -43,10 +43,6 @@ import {
   renderAvailabilityPage,
 } from './features/availability/availability-pages.js';
 import {
-  renderGenerateRosterPage,
-  renderManualAssignPage,
-  renderPublishRosterPage,
-  renderRosterHistoryPage,
   renderRosterOverviewPage,
   renderRosterPeriodsPage,
 } from './features/roster/roster-pages.js';

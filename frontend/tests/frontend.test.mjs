@@ -907,3 +907,38 @@ test('apiRequest enforces timeoutMs and normalizes REQUEST_TIMEOUT (408)', async
     resetConfigCache();
   }
 });
+
+test('normal roster UI contains no generate-draft or versions-and-revisions controls', () => {
+  const fullRosterSource = fs.readFileSync(
+    path.join(frontendRoot, 'js/features/roster/roster-pages.js'),
+    'utf8'
+  );
+  const visibleNormalRosterSource = fullRosterSource.split(
+    'export async function renderManualAssignPage'
+  )[0];
+  assert.doesNotMatch(visibleNormalRosterSource,
+    /Versions & revisions|Review & publish|\/roster\/\$\\{periodId\\}\/generate|\/roster\/\$\\{periodId\\}\/history|>Generate draft</);
+  assert.doesNotMatch(visibleNormalRosterSource, /value: 'DRAFT'|value: 'REVIEWED'|Draft — not published/);
+
+  const calendarSource = fs.readFileSync(
+    path.join(frontendRoot, 'js/features/calendar/calendar-page.js'),
+    'utf8'
+  );
+  assert.doesNotMatch(calendarSource, /Draft only|Reassign draft slot|Fill uncovered slot|ev\.isDraft/);
+
+  const appSource = fs.readFileSync(path.join(frontendRoot, 'js/app.js'), 'utf8');
+  const routesStart = appSource.indexOf('const ROUTES = [');
+  const routesEnd = appSource.indexOf('\n];', routesStart);
+  assert.ok(routesStart >= 0 && routesEnd > routesStart, 'ROUTES registry is present');
+  const routeRegistry = appSource.slice(routesStart, routesEnd);
+  assert.doesNotMatch(routeRegistry, /\/roster\/:periodId\/(?:generate|history)|\/versions\/:versionId\/(?:publish|assign)/);
+  assert.doesNotMatch(appSource, /renderGenerateRosterPage|renderManualAssignPage|renderPublishRosterPage|renderRosterHistoryPage/);
+});
+
+test('replacement assignment picker does not display internal assignment IDs', () => {
+  const replacementSource = fs.readFileSync(
+    path.join(frontendRoot, 'js/features/replacements/replacements-pages.js'),
+    'utf8'
+  );
+  assert.doesNotMatch(replacementSource, /\(ID #\$\{a\.id\}\)/);
+});

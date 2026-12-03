@@ -23,9 +23,7 @@ function pickActiveVersion(roster, requestedStatus) {
   }
   const published = versions.filter((v) => v.status === 'PUBLISHED');
   if (published.length) return published[published.length - 1];
-  const draft = versions.filter((v) => v.status === 'DRAFT' || v.status === 'REVIEWED');
-  if (draft.length) return draft[draft.length - 1];
-  return versions[versions.length - 1];
+  return null;
 }
 
 export async function renderRosterPeriodsPage({ container, navigate, signal }) {
@@ -44,7 +42,7 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
         'div',
         { className: 'page-header__title-group' },
         el('h1', { id: 'main-heading', tabindex: '-1' }, 'Roster periods'),
-        el('p', { className: 'muted' }, 'Planning periods grouping holidays and versioned draft/published rosters.')
+        el('p', { className: 'muted' }, 'Planning periods grouping holidays and published roster assignments.')
       )
     ),
     formHost,
@@ -243,20 +241,6 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
                     },
                     'Open roster'
                   ),
-                  hasPermission('ROSTER.GENERATE')
-                    ? el(
-                        'a',
-                        {
-                          href: `/roster/${p.id}/generate`,
-                          className: 'btn btn-ghost btn-sm',
-                          onClick: (e) => {
-                            e.preventDefault();
-                            navigate(`/roster/${p.id}/generate`);
-                          },
-                        },
-                        'Generate'
-                      )
-                    : null
                 ),
             },
           ],
@@ -292,13 +276,10 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
 
 export async function renderRosterOverviewPage({ container, params, query, session, navigate, signal }) {
   const periodId = params.periodId;
-  let requestedStatus = query?.get('status') || '';
+  let requestedStatus = query?.get('status') === 'PUBLISHED' ? 'PUBLISHED' : '';
   let slotTypeFilter = '';
   let holidayDateFilter = '';
 
-  const canGenerate = hasPermission('ROSTER.GENERATE');
-  const canManualAssign = hasPermission('ROSTER.MANUAL_ASSIGN');
-  const canPublish = hasPermission('ROSTER.PUBLISH');
   const canReportUnavail = hasPermission('REPLACEMENT.REQUEST_OWN');
   const canHandover = hasPermission('HANDOVER.CREATE');
 
@@ -322,7 +303,6 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
       const slots = Array.isArray(roster?.slots) ? roster.slots : [];
       const assignments = Array.isArray(roster?.assignments) ? roster.assignments : [];
       const assignById = new Map(assignments.map((a) => [a.id, a]));
-      const isDraft = activeVersion && ['DRAFT', 'REVIEWED'].includes(activeVersion.status);
       const isPublished = activeVersion && activeVersion.status === 'PUBLISHED';
 
       const statusFilter = createField({
@@ -333,8 +313,6 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
         options: [
           { value: '', label: 'Default / Active view' },
           { value: 'PUBLISHED', label: 'Published' },
-          { value: 'DRAFT', label: 'Draft' },
-          { value: 'REVIEWED', label: 'Reviewed' },
         ],
         onChange: (e) => {
           requestedStatus = e.target.value;
@@ -368,52 +346,6 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
       });
 
       const headerActions = el('div', { className: 'page-header__actions' });
-      if (canGenerate) {
-        headerActions.appendChild(
-          el(
-            'a',
-            {
-              href: `/roster/${periodId}/generate`,
-              className: 'btn btn-secondary',
-              onClick: (e) => {
-                e.preventDefault();
-                navigate(`/roster/${periodId}/generate`);
-              },
-            },
-            'Generate draft'
-          )
-        );
-      }
-      if (canPublish && isDraft && activeVersion) {
-        headerActions.appendChild(
-          el(
-            'a',
-            {
-              href: `/roster/${periodId}/versions/${activeVersion.id}/publish`,
-              className: 'btn btn-primary',
-              onClick: (e) => {
-                e.preventDefault();
-                navigate(`/roster/${periodId}/versions/${activeVersion.id}/publish`);
-              },
-            },
-            'Review & publish'
-          )
-        );
-      }
-      headerActions.appendChild(
-        el(
-          'a',
-          {
-            href: `/roster/${periodId}/history`,
-            className: 'btn btn-secondary',
-            onClick: (e) => {
-              e.preventDefault();
-              navigate(`/roster/${periodId}/history`);
-            },
-          },
-          'Versions & revisions'
-        )
-      );
 
       host.append(
         el(
@@ -440,16 +372,7 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
         el('div', { className: 'filter-bar' }, statusFilter, slotFilterField, dateFilterField)
       );
 
-      if (isDraft) {
-        host.appendChild(
-          createAlert({
-            variant: 'draft',
-            title: 'Draft — not published',
-            message:
-              'This draft version is provisional only. Draft assignments do not create official historical Primary workload credits until published.',
-          })
-        );
-      } else if (isPublished) {
+      if (isPublished) {
         host.appendChild(
           createAlert({
             variant: 'success',
@@ -474,17 +397,13 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
       const slotSection = el(
         'section',
         {
-          className: `panel roster-surface ${isDraft ? 'roster-surface--draft' : isPublished ? 'roster-surface--published' : ''}`,
+          className: `panel roster-surface ${isPublished ? 'roster-surface--published' : ''}`,
         },
         el(
           'div',
           { className: 'panel__header' },
           el('h2', {}, 'Holiday slots and assignments'),
-          isDraft
-            ? el('span', { className: 'draft-watermark-label' }, 'Draft — not published')
-            : activeVersion
-              ? createStatusBadge(activeVersion.status)
-              : null
+          activeVersion ? createStatusBadge(activeVersion.status) : null
         )
       );
 
@@ -498,12 +417,7 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
         slotSection.appendChild(
           createEmptyState({
             title: 'No slots or assignments in this view',
-            description: canGenerate
-              ? 'Generate a draft roster or adjust your status, slot-type, or date filters.'
-              : 'No roster data is visible for this period and filter.',
-            actionLabel: canGenerate ? 'Generate draft' : '',
-            actionHref: canGenerate ? `/roster/${periodId}/generate` : '',
-            onAction: canGenerate ? () => navigate(`/roster/${periodId}/generate`) : null,
+            description: 'No roster data is visible for this period and filter.',
           })
         );
       } else {
@@ -565,28 +479,6 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
                 render: (slot) => {
                   const assignment = slot.assignmentId != null ? assignById.get(slot.assignmentId) : null;
                   const actions = [];
-                  if (isDraft && canManualAssign && activeVersion) {
-                    const qs = new URLSearchParams({
-                      holidayId: String(slot.holidayId),
-                      slotType: slot.slotType,
-                      slotNumber: String(slot.slotNumber),
-                      ...(assignment ? { assignmentId: String(assignment.id) } : {}),
-                    }).toString();
-                    actions.push(
-                      el(
-                        'a',
-                        {
-                          href: `/roster/${periodId}/versions/${activeVersion.id}/assign?${qs}`,
-                          className: 'btn btn-secondary btn-sm',
-                          onClick: (e) => {
-                            e.preventDefault();
-                            navigate(`/roster/${periodId}/versions/${activeVersion.id}/assign?${qs}`);
-                          },
-                        },
-                        assignment ? 'Change assignee' : 'Fill slot'
-                      )
-                    );
-                  }
                   if (
                     isPublished &&
                     assignment &&

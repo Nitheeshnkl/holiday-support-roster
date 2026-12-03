@@ -7,6 +7,7 @@ import com.holidayroster.organization.application.OrganizationService;
 import com.holidayroster.organization.domain.UserAccount;
 import com.holidayroster.organization.infrastructure.UserAccountRepository;
 import com.holidayroster.shared.security.OrganizationAuthorization;
+import com.holidayroster.roster.application.SchedulingOrchestrator;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -18,6 +19,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Service
 public class AvailabilityService {
@@ -27,16 +29,25 @@ public class AvailabilityService {
     private final AvailabilityGrantService grants;
     private final OrganizationAuthorization authorization;
     private final Clock clock;
+    private final SchedulingOrchestrator scheduling;
 
+    @Autowired
     public AvailabilityService(AvailabilityRepository records, UserAccountRepository accounts,
             AuditEventRepository audit, AvailabilityGrantService grants,
-            OrganizationAuthorization authorization, Clock clock) {
+            OrganizationAuthorization authorization, Clock clock, SchedulingOrchestrator scheduling) {
         this.records = records;
         this.accounts = accounts;
         this.audit = audit;
         this.grants = grants;
         this.authorization = authorization;
         this.clock = clock;
+        this.scheduling = scheduling;
+    }
+
+    public AvailabilityService(AvailabilityRepository records, UserAccountRepository accounts,
+            AuditEventRepository audit, AvailabilityGrantService grants,
+            OrganizationAuthorization authorization, Clock clock) {
+        this(records, accounts, audit, grants, authorization, clock, null);
     }
 
     @Transactional(readOnly = true)
@@ -119,6 +130,7 @@ public class AvailabilityService {
         record.approve(clock.instant());
         AvailabilityRecord saved = records.save(record);
         auditApproval(actor, "AVAILABILITY_APPROVED", saved, decisionReason);
+        if (scheduling != null) scheduling.reconcile(actor);
         return saved;
     }
 

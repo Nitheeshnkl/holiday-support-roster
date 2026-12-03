@@ -309,7 +309,7 @@ export async function renderCreateReplacementPage({ container, query, session, n
                 { value: '', label: 'Select an assignment…' },
                 ...ownPublished.map((a) => ({
                   value: String(a.id),
-                  label: `${a.holidayName || `Holiday #${a.holidayId}`} (${formatIsoDate(a.holidayDate)}) · ${a.slotType} #${a.slotNumber} (ID #${a.id})`,
+                  label: `${a.holidayName || `Holiday #${a.holidayId}`} (${formatIsoDate(a.holidayDate)}) · ${a.slotType} #${a.slotNumber}`,
                 })),
               ],
               onChange: (e) => {

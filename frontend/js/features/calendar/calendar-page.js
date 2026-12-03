@@ -73,7 +73,6 @@ export async function renderCalendarPage({ container, query, session, navigate, 
     'AVAILABILITY.MANAGE_ON_BEHALF',
   ]);
   const canReadEmployees = hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM') || hasScope('OWN'));
-  const canManualAssign = hasPermission('ROSTER.MANUAL_ASSIGN');
   const canManageHolidays = hasPermission('CALENDAR.MANAGE');
   const canReportUnavail = hasPermission('REPLACEMENT.REQUEST_OWN');
   const canHandover = hasPermission('HANDOVER.CREATE');
@@ -82,7 +81,7 @@ export async function renderCalendarPage({ container, query, session, navigate, 
   if (!VIEWS.some((v) => v.id === viewMode)) viewMode = 'month';
   let anchorDate = query?.get('date') || '2026-12-25';
   let selectedPeriodId = query?.get('periodId') || '';
-  let requestedStatus = query?.get('status') || '';
+  let requestedStatus = query?.get('status') === 'PUBLISHED' ? 'PUBLISHED' : '';
   let filterTeamId = '';
   let filterEmployeeId = '';
   let filterDutyType = '';
@@ -164,9 +163,8 @@ export async function renderCalendarPage({ container, query, session, navigate, 
         }
         const pub = versions.filter((v) => v.status === 'PUBLISHED');
         if (pub.length) return pub[pub.length - 1];
-        return versions[versions.length - 1];
+        return null;
       })();
-      const isDraft = Boolean(activeVersion && ['DRAFT', 'REVIEWED'].includes(activeVersion.status));
       const isPublished = Boolean(activeVersion && activeVersion.status === 'PUBLISHED');
       const assignments = Array.isArray(roster?.assignments) ? roster.assignments : [];
       const assignById = new Map(assignments.map((a) => [a.id, a]));
@@ -195,8 +193,6 @@ export async function renderCalendarPage({ container, query, session, navigate, 
             title: `Unassigned ${slot.slotType === 'PRIMARY' ? 'Primary' : 'Standby'} #${slot.slotNumber}`,
             subtitle: slot.holidayName,
             slot,
-            version: activeVersion,
-            isDraft,
             isPublished,
           });
         } else {
@@ -209,8 +205,6 @@ export async function renderCalendarPage({ container, query, session, navigate, 
             employeeId: assignment.employeeId,
             assignment,
             slot,
-            version: activeVersion,
-            isDraft,
             isPublished,
           });
         }
@@ -286,17 +280,6 @@ export async function renderCalendarPage({ container, query, session, navigate, 
         )
       );
 
-      if (isDraft && activeVersion) {
-        host.appendChild(
-          createAlert({
-            variant: 'draft',
-            title: `Viewing Draft v${activeVersion.versionNumber ?? activeVersion.id} — not published`,
-            message:
-              'Provisional draft shifts are shown for planning only and do not represent official published commitments.',
-          })
-        );
-      }
-
       // Calendar Toolbar (Date Nav + View Switcher + Filters)
       const periodSelect = el(
         'select',
@@ -330,9 +313,8 @@ export async function renderCalendarPage({ container, query, session, navigate, 
           },
         },
         [
-          { value: '', label: 'Active (Published first)' },
+          { value: '', label: 'Active published schedule' },
           { value: 'PUBLISHED', label: 'Published only' },
-          { value: 'DRAFT', label: 'Draft only' },
         ].map((item) => {
           const opt = el('option', { value: item.value }, item.label);
           if (item.value === requestedStatus) opt.selected = true;
@@ -552,28 +534,6 @@ export async function renderCalendarPage({ container, query, session, navigate, 
           const ev = item.event;
           const actions = el('div', { className: 'stack-sm' });
           if (ev.kind === 'PRIMARY' || ev.kind === 'STANDBY') {
-            if (ev.isDraft && canManualAssign && ev.version && selectedPeriodId) {
-              const qs = new URLSearchParams({
-                holidayId: String(ev.slot.holidayId),
-                slotType: ev.slot.slotType,
-                slotNumber: String(ev.slot.slotNumber),
-                assignmentId: String(ev.assignment.id),
-              }).toString();
-              actions.appendChild(
-                el(
-                  'a',
-                  {
-                    href: `/roster/${selectedPeriodId}/versions/${ev.version.id}/assign?${qs}`,
-                    className: 'btn btn-primary btn-sm',
-                    onClick: (e) => {
-                      e.preventDefault();
-                      navigate(`/roster/${selectedPeriodId}/versions/${ev.version.id}/assign?${qs}`);
-                    },
-                  },
-                  'Reassign draft slot'
-                )
-              );
-            }
             if (ev.isPublished && canReportUnavail && session?.user?.employeeId === ev.assignment.employeeId) {
               actions.appendChild(
                 el(
@@ -606,28 +566,6 @@ export async function renderCalendarPage({ container, query, session, navigate, 
                 )
               );
             }
-          } else if (ev.kind === 'GAP') {
-            if (ev.isDraft && canManualAssign && ev.version && selectedPeriodId) {
-              const qs = new URLSearchParams({
-                holidayId: String(ev.slot.holidayId),
-                slotType: ev.slot.slotType,
-                slotNumber: String(ev.slot.slotNumber),
-              }).toString();
-              actions.appendChild(
-                el(
-                  'a',
-                  {
-                    href: `/roster/${selectedPeriodId}/versions/${ev.version.id}/assign?${qs}`,
-                    className: 'btn btn-primary btn-sm',
-                    onClick: (e) => {
-                      e.preventDefault();
-                      navigate(`/roster/${selectedPeriodId}/versions/${ev.version.id}/assign?${qs}`);
-                    },
-                  },
-                  'Fill uncovered slot'
-                )
-              );
-            }
           } else if (ev.kind === 'HOLIDAY' && canManageHolidays) {
             actions.appendChild(
               el(
@@ -649,11 +587,7 @@ export async function renderCalendarPage({ container, query, session, navigate, 
             el('div', { className: 'panel__header' }, el('h3', {}, ev.title), closeBtn),
             el('p', { className: 'muted' }, `${formatShortDay(ev.date)} (${ev.date})`),
             el('p', {}, ev.subtitle),
-            ev.isDraft
-              ? createStatusBadge('DRAFT', 'Draft — not published')
-              : ev.isPublished
-                ? createStatusBadge('PUBLISHED', 'Published official')
-                : createStatusBadge(ev.kind),
+            ev.isPublished ? createStatusBadge('PUBLISHED', 'Published official') : createStatusBadge(ev.kind),
             ev.assignment
               ? el(
                   'dl',

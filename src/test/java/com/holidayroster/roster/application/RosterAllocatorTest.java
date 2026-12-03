@@ -1,6 +1,7 @@
 package com.holidayroster.roster.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -53,6 +54,122 @@ class RosterAllocatorTest {
         RosterService.Candidate[] result = allocator.solve();
 
         assertThat(result[0].teamId()).isNotNull().isEqualTo(result[1].teamId());
+    }
+
+    @Test
+    void infeasibleSearchReturnsInfeasibleStatus() {
+        Holiday holiday = holiday(10L);
+        RosterService.SlotWork first = work(holiday, slot(1L, RosterSlot.Type.PRIMARY, 1));
+        RosterService.SlotWork duplicate = work(holiday, slot(2L, RosterSlot.Type.PRIMARY, 2));
+
+        var allocator = new RosterService.Allocator(List.of(first, duplicate),
+                Map.of(1L, 0L), Map.of(), DATE, "fingerprint");
+        RosterService.Candidate[] result = allocator.solve();
+
+        assertThat(result).hasSize(2);
+        assertThat(allocator.searchStatus()).isEqualTo(RosterService.Allocator.SearchStatus.INFEASIBLE);
+        assertThat(allocator.explanations(result))
+                .anySatisfy(line -> assertThat(line).contains("completed exhaustive deterministic search"));
+    }
+
+    @Test
+    void partialPrimaryStaffingIsReturnedAndNeverReportedAsOptimal() {
+        Employee onlyEmployee = employee(1L, "A-001");
+        Holiday holiday = holiday(10L);
+        RosterService.Candidate candidate = candidate(onlyEmployee, 100L, 0);
+        var allocator = new RosterService.Allocator(List.of(
+                work(holiday, slot(1L, RosterSlot.Type.PRIMARY, 1), candidate),
+                work(holiday, slot(2L, RosterSlot.Type.PRIMARY, 2), candidate)),
+                Map.of(1L, 0L), Map.of(), DATE, "fingerprint");
+
+        RosterService.Candidate[] result = allocator.solve();
+
+        assertThat(java.util.Arrays.stream(result).filter(java.util.Objects::nonNull).count()).isEqualTo(1);
+        assertThat(allocator.searchStatus()).isEqualTo(RosterService.Allocator.SearchStatus.INFEASIBLE);
+    }
+
+    @Test
+    void completeExhaustiveAllocationIsOptimal() {
+        Employee employee = employee(1L, "A-001");
+        Holiday holiday = holiday(10L);
+        var allocator = new RosterService.Allocator(List.of(
+                work(holiday, slot(1L, RosterSlot.Type.PRIMARY, 1), candidate(employee, 100L, 0))),
+                Map.of(1L, 0L), Map.of(), DATE, "fingerprint");
+
+        RosterService.Candidate[] result = allocator.solve();
+
+        assertThat(result[0].employee().getId()).isEqualTo(1L);
+        assertThat(allocator.searchStatus()).isEqualTo(RosterService.Allocator.SearchStatus.OPTIMAL);
+    }
+
+    @Test
+    void nodeLimitReturnsFeasibleResultWhenOptimalityIsNotProven() {
+        Employee first = employee(1L, "A-001");
+        Employee second = employee(2L, "A-002");
+        Holiday holiday = holiday(10L);
+        var allocator = new RosterService.Allocator(List.of(
+                work(holiday, slot(1L, RosterSlot.Type.PRIMARY, 1),
+                        candidate(first, 100L, 0), candidate(second, 100L, 0))),
+                Map.of(1L, 0L, 2L, 0L), Map.of(), DATE, "fingerprint", 2, 1_500);
+
+        RosterService.Candidate[] result = allocator.solve();
+
+        assertThat(result[0]).isNotNull();
+        assertThat(allocator.searchStatus()).isEqualTo(RosterService.Allocator.SearchStatus.FEASIBLE);
+        assertThat(allocator.explanations(result))
+                .anySatisfy(line -> assertThat(line).contains("global optimality is not proven"));
+    }
+
+    @Test
+    void timeLimitIsReportedSeparatelyFromInfeasibility() {
+        Employee employee = employee(1L, "A-001");
+        Holiday holiday = holiday(10L);
+        var allocator = new RosterService.Allocator(List.of(
+                work(holiday, slot(1L, RosterSlot.Type.PRIMARY, 1), candidate(employee, 100L, 0))),
+                Map.of(1L, 0L), Map.of(), DATE, "fingerprint", 25_000, 0);
+
+        allocator.solve();
+
+        assertThat(allocator.searchStatus()).isEqualTo(RosterService.Allocator.SearchStatus.TIME_LIMIT_REACHED);
+        assertThat(allocator.explanations(new RosterService.Candidate[1]))
+                .anySatisfy(line -> assertThat(line).contains("global optimality is not proven"));
+    }
+
+    @Test
+    void unexpectedSearchFailureIsSurfacedAndMarkedFailed() {
+        Employee broken = employee(1L, "A-001");
+        when(broken.getEmployeeCode()).thenThrow(new IllegalStateException("employee code lookup failed"));
+        Holiday holiday = holiday(10L);
+        var allocator = new RosterService.Allocator(List.of(
+                work(holiday, slot(1L, RosterSlot.Type.PRIMARY, 1), candidate(broken, 100L, 0))),
+                Map.of(1L, 0L), Map.of(), DATE, "fingerprint");
+
+        assertThatThrownBy(allocator::solve)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("employee code lookup failed");
+        assertThat(allocator.searchStatus()).isEqualTo(RosterService.Allocator.SearchStatus.FAILED);
+    }
+
+    @Test
+    void deterministicSearchReturnsIdenticalResults() {
+        Employee first = employee(1L, "A-001");
+        Employee second = employee(2L, "A-002");
+        Holiday holiday = holiday(10L);
+        RosterService.SlotWork primary = work(holiday, slot(1L, RosterSlot.Type.PRIMARY, 1),
+                candidate(first, 100L, 0), candidate(second, 100L, 0));
+        RosterService.SlotWork standby = work(holiday, slot(2L, RosterSlot.Type.STANDBY, 1),
+                candidate(first, 100L, 0), candidate(second, 100L, 0));
+
+        var allocatorOne = new RosterService.Allocator(List.of(primary, standby),
+                Map.of(1L, 0L, 2L, 0L), Map.of(), DATE, "fingerprint");
+        var allocatorTwo = new RosterService.Allocator(List.of(primary, standby),
+                Map.of(1L, 0L, 2L, 0L), Map.of(), DATE, "fingerprint");
+
+        RosterService.Candidate[] one = allocatorOne.solve();
+        RosterService.Candidate[] two = allocatorTwo.solve();
+
+        assertThat(one).extracting(candidate -> candidate.employee().getId())
+                .containsExactlyElementsOf(List.of(two[0].employee().getId(), two[1].employee().getId()));
     }
 
     private static Employee employee(Long id, String code) {

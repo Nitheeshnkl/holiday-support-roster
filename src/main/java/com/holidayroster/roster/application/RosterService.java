@@ -60,6 +60,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class RosterService {
     private static final String ALGORITHM_VERSION = "deterministic-branch-bound-1";
     private static final String POLICY_VERSION = "1";
+    private static final int SEARCH_NODE_LIMIT = 25_000;
+    private static final long SEARCH_TIME_LIMIT_MILLIS = 1_500L;
     private final RosterPeriodRepository periods;
     private final RosterVersionRepository versions;
     private final RosterSlotRepository slots;
@@ -783,14 +785,9 @@ public class RosterService {
                         "status must match the selected roster version.");
             }
         } else {
-            RosterVersion.Status selectedStatus = requestedStatus == null ? RosterVersion.Status.DRAFT
+            RosterVersion.Status selectedStatus = requestedStatus == null ? RosterVersion.Status.PUBLISHED
                     : RosterVersion.Status.valueOf(requestedStatus);
             selected = allVersions.stream().filter(v -> v.getStatus() == selectedStatus).findFirst().orElse(null);
-            if (selected == null && requestedStatus == null) {
-                selected = allVersions.stream().filter(v -> v.getStatus() == RosterVersion.Status.REVIEWED)
-                        .findFirst().orElseGet(() -> allVersions.stream()
-                                .filter(v -> v.getStatus() == RosterVersion.Status.PUBLISHED).findFirst().orElse(null));
-            }
         }
         if (selected == null) return new RosterView(PeriodView.from(period), allVersions.stream().map(VersionView::from).toList(), List.of(), List.of());
         List<RosterSlot> rosterSlots = slots.findByRosterVersionIdOrderByHolidayIdAscSlotTypeAscSlotNumberAsc(selected.getId());
@@ -1476,6 +1473,7 @@ public class RosterService {
     record SlotWork(RosterSlot slot, Holiday holiday, List<Candidate> candidates) { }
 
     static final class Allocator {
+        enum SearchStatus { OPTIMAL, FEASIBLE, TIME_LIMIT_REACHED, INFEASIBLE, FAILED }
         private final List<SlotWork> work;
         private final List<Long> fairnessEmployeeIds;
         private final Map<Long, Long> historicalCredits;
@@ -1483,6 +1481,8 @@ public class RosterService {
         private final LocalDate recencyAnchor;
         private final String fingerprint;
         private final Candidate[] current;
+        private final int nodeLimit;
+        private final long timeLimitMillis;
         private Candidate[] best;
         private Score bestScore;
         private int currentAssigned;
@@ -1490,10 +1490,22 @@ public class RosterService {
         private int bestAssigned = -1;
         private int bestPrimaryAssigned = -1;
         private final Map<Long, Set<Long>> usedByHoliday = new HashMap<>();
+        private int searchNodes;
+        private long searchStartedMillis;
+        private SearchStatus searchStatus = SearchStatus.OPTIMAL;
 
         Allocator(List<SlotWork> work, Map<Long, Long> historicalCredits,
                   Map<Long, LocalDate> lastDates, LocalDate recencyAnchor, String fingerprint) {
+            this(work, historicalCredits, lastDates, recencyAnchor, fingerprint,
+                    SEARCH_NODE_LIMIT, SEARCH_TIME_LIMIT_MILLIS);
+        }
+
+        Allocator(List<SlotWork> work, Map<Long, Long> historicalCredits,
+                  Map<Long, LocalDate> lastDates, LocalDate recencyAnchor, String fingerprint,
+                  int nodeLimit, long timeLimitMillis) {
             this.work = work;
+            this.nodeLimit = nodeLimit;
+            this.timeLimitMillis = timeLimitMillis;
             fairnessEmployeeIds = work.stream()
                     .filter(slot -> slot.slot().getSlotType() == RosterSlot.Type.PRIMARY)
                     .flatMap(slot -> slot.candidates().stream())
@@ -1507,11 +1519,35 @@ public class RosterService {
         }
 
         Candidate[] solve() {
-            search(0);
+            searchStartedMillis = System.nanoTime();
+            searchNodes = 0;
+            boolean completed = false;
+            try {
+                search(0);
+                completed = true;
+            } finally {
+                if (!completed) searchStatus = SearchStatus.FAILED;
+            }
+            if (searchStatus == SearchStatus.OPTIMAL && bestAssigned < work.size()) {
+                searchStatus = SearchStatus.INFEASIBLE;
+            }
             return best == null ? new Candidate[work.size()] : best;
         }
 
+        SearchStatus searchStatus() {
+            return searchStatus;
+        }
+
         private void search(int index) {
+            if (searchNodes >= nodeLimit) {
+                searchStatus = SearchStatus.FEASIBLE;
+                return;
+            }
+            if (System.nanoTime() - searchStartedMillis >= timeLimitMillis * 1_000_000L) {
+                searchStatus = SearchStatus.TIME_LIMIT_REACHED;
+                return;
+            }
+            searchNodes++;
             int remainingPrimarySlots = countRemainingPrimarySlots(index);
             if (currentPrimaryAssigned + remainingPrimarySlots < bestPrimaryAssigned) return;
             if (currentPrimaryAssigned + remainingPrimarySlots == bestPrimaryAssigned
@@ -1548,6 +1584,7 @@ public class RosterService {
                 currentAssigned--;
                 current[index] = null;
                 used.remove(candidate.employee().getId());
+                if (searchStatus != SearchStatus.OPTIMAL) return;
             }
             current[index] = null;
             search(index + 1);
@@ -1667,7 +1704,10 @@ public class RosterService {
 
         List<String> explanations(Candidate[] solution) {
             List<String> result = new ArrayList<>();
-            result.add("Allocation policy 1 used exhaustive deterministic search across the complete period.");
+            result.add("Search termination status: " + searchStatus + ".");
+            result.add(searchStatus == SearchStatus.OPTIMAL || searchStatus == SearchStatus.INFEASIBLE
+                    ? "Allocation policy 1 completed exhaustive deterministic search across the complete period."
+                    : "Search stopped before exhaustive completion; global optimality is not proven.");
             result.add("Comparator: maximize filled Primary slots, then total filled slots including Standby; minimize the descending effective-Primary-credit vector over employees eligible for a selected Primary slot; maximize same-team Primary pairs; maximize the recency vector; then apply the stable SHA-256 tie-break.");
             for (int i = 0; i < solution.length; i++) {
                 SlotWork slot = work.get(i);

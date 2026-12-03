@@ -432,6 +432,14 @@ public class ReplacementService {
         StandbyVacancy vacancy = standbyVacancies.saveAndFlush(new StandbyVacancy(request.getId(),
                 standby.getId(), child.getId(), childSlotBySourceId.get(standby.getRosterSlotId()).getId(),
                 standby.getHolidayId(), employeeId, now));
+        jdbc.update("""
+                insert ignore into staffing_gap
+                    (roster_version_id, holiday_id, slot_type, slot_number, gap_status, reason, created_at_utc)
+                values (?, ?, 'STANDBY', ?, 'OPEN', ?, ?)
+                """, child.getId(), standby.getHolidayId(),
+                childSlotBySourceId.get(standby.getRosterSlotId()).getSlotNumber(),
+                "Standby promoted to Primary; vacant Standby position requires manager resolution.",
+                LocalDateTime.ofInstant(now, ZoneOffset.UTC));
         audit(approver.getId(), "STANDBY_PROMOTION_VACANCY_CREATED", request.getId(),
                 "sourceStandbyAssignmentId=" + standby.getId(),
                 "vacancyId=" + vacancy.getId() + ";draftVersionId=" + child.getId()

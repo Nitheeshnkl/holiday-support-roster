@@ -1,0 +1,641 @@
+MASTER IMPLEMENTATION PROMPT — HOLIDAY SUPPORT ROSTER
+AssignmentEngine + Complete System Reconciliation + End-to-End Validation
+You are acting as a Senior Software Architect, Java/Spring Boot Backend Engineer, Frontend Engineer, Database Engineer, QA Automation Engineer, and Technical Auditor.
+Your responsibility is to complete the implementation, reconciliation, testing, and verification of my Holiday Support Roster Management System.
+This is an implementation task, NOT merely a code review or planning exercise.
+I want you to work autonomously, inspect the entire existing codebase, understand the current implementation, identify root causes, implement corrections, run tests, fix failures, and verify that the complete system works consistently.
+Do not stop after creating a plan.
+
+1. NON-NEGOTIABLE WORKING RULES
+Work exclusively in my currently opened local repository and active branch.
+Do not switch branches or create new worktrees.
+Do not run git pull, git fetch, git rebase, git merge, git reset --hard, or other operations that could overwrite local work.
+Do not commit or push.
+Preserve all existing user changes and uncommitted work.
+Inspect git status before making modifications.
+Never overwrite existing implementation without understanding its purpose.
+Do not introduce unnecessary architectural complexity.
+Do not create duplicate services, engines, policies, or competing scheduling entry points.
+Reuse existing project conventions, APIs, database schema, and frontend patterns wherever possible.
+Use existing libraries and frameworks when appropriate. Respect open-source licenses.
+You may run scripts, delegate work to other agents/tools, and inspect existing tests.
+Do not perform destructive database operations or delete existing data.
+Do not claim a feature works unless you have verified it.
+Do not ask me for approval after every implementation batch. Make reasonable decisions using the approved architecture and requirements.
+If a requirement conflicts with the existing architecture, follow the approved architecture documents and explain the conflict in your final report.
+Most importantly: prioritize a simple, reliable roster assignment workflow over unnecessary architectural sophistication.
+
+2. AUTHORITATIVE ARCHITECTURE DOCUMENTS
+First locate and read the following documents completely:
+ROSTER_CURRENT_ARCHITECTURE_ASSESSMENT.md
+ROSTER_RECOMMENDED_TARGET_ARCHITECTURE.md
+ROSTER_ARCHITECTURE_DECISION_RECORDS.md
+ROSTER_ASSIGNMENT_ENGINE_DESIGN.md
+ROSTER_IMPLEMENTATION_ROADMAP.md
+These documents contain the approved architecture and decisions through ADR-014.
+Treat them as authoritative.
+Do not silently contradict or replace these decisions.
+Approved architecture
+Refined modular monolith.
+Java 25.
+Spring Boot 4.2.0.
+MySQL 9.x.
+Zero-build ES6+ vanilla JavaScript SPA.
+SchedulingOrchestrator as the single entry point for all scheduling triggers.
+Pure, stateless, deterministic, bounded branch-and-bound AssignmentEngine.
+Shared EligibilityService.
+Configurable RecurringHolidayPolicy.
+Atomic internal versioned publication using RosterPublisher.
+RosterVersion and AssignmentChange lineage.
+No user-facing draft workflow.
+Transactional NotificationOutbox.
+Asynchronous NotificationDeliveryWorker.
+Organization timezone through OrganizationBusinessDatePolicy.zone().
+Approved engine objective hierarchy
+Apply the following objectives lexicographically:
+Satisfy all hard constraints.
+Maximize filled Primary slots.
+Maximize total filled slots.
+Minimize Primary workload unfairness using historical/current load and lexicographic min-max balancing.
+Balance Standby workload.
+Prefer suitable same-team Primary pairings.
+Maximize days since last Primary assignment.
+Apply deterministic SHA-256 tie-breaking.
+Do not introduce arbitrary weighted scores or invented consecutive-holiday penalties.
+Engine statuses:
+OPTIMAL
+FEASIBLE
+TIME_LIMIT_REACHED
+INFEASIBLE
+FAILED
+Respect existing search limits:
+25,000 search nodes.
+1.5-second search limit.
+Candidate truncation when more than six candidates are present.
+Never claim global optimality unless the search was exhaustive.
+Only validated feasible outcomes may be published.
+If the engine produces an infeasible or failed result, preserve the last published roster.
+Important approved decisions
+ADR-008: Hard constraints always override assignment pins.
+ADR-009: Publish valid feasible slots and record unfilled positions as explicit StaffingGap records.
+ADR-010: Perform optimization outside long-running database transactions; use short atomic publication with stale-snapshot checks and consistent locking.
+ADR-011: Preserve historical immutability and affected-date scope.
+ADR-012: Use lexicographic objectives, not arbitrary weights.
+ADR-013: Recurring policy changes create conflicts for review instead of silently deleting or cancelling assignments.
+ADR-014: Approving a replacement request for a published Primary immediately promotes an eligible same-holiday Standby employee to Primary, atomically publishes the changes, and sends notifications.
+Do not create a user-facing draft system.
+
+3. PHASE 0 — COMPLETE BASELINE AUDIT
+Before implementation:
+Inspect the complete repository structure.
+Identify backend modules, controllers, services, repositories, entities, DTOs, security configuration, and database migrations.
+Identify frontend pages, JavaScript modules, routing, API clients, and UI components.
+Inspect all Flyway migrations, especially V29 and the current schema.
+Inspect existing tests and test fixtures.
+Inspect application configuration and environment variables.
+Inspect the existing database connection and current data without modifying it.
+Inspect Git status and preserve all existing modifications.
+Trace the complete data flow:
+Frontend → API → Controller → Service → Repository → MySQL → SchedulingOrchestrator → AssignmentEngine → RosterPublisher → Frontend
+Identify every duplicate or inconsistent scheduling entry point.
+Create an internal root-cause matrix containing:
+Problem.
+Root cause.
+Affected backend components.
+Affected frontend components.
+Database implications.
+Required correction.
+Verification method.
+Do not stop after producing this matrix. Continue implementation.
+
+4. PHASE 1 — ASSIGNMENT ENGINE IMPLEMENTATION
+This is the highest-priority implementation area.
+Inspect the existing AssignmentEngine and determine whether it genuinely follows the approved design.
+Implement or correct:
+4.1 Hard constraints
+The engine must respect all applicable constraints, including:
+Employee active status.
+Holiday eligibility.
+Team membership and applicable team restrictions.
+Approved unavailability.
+Non-working day rules.
+Recurring holiday policies.
+Existing protected assignments.
+Primary/Standby assignment rules.
+Maximum staffing and slot requirements.
+Applicable organization policies.
+Use the shared EligibilityService.
+Do not duplicate eligibility logic across the engine, controllers, or scheduling services.
+4.2 Employee workload balancing
+Use relevant historical and current assignment data.
+Prioritize:
+Filling Primary positions.
+Filling all possible positions.
+Fair Primary workload distribution.
+Fair Standby workload distribution.
+Suitable team pairings.
+Days since the employee's previous Primary assignment.
+Deterministic tie-breaking.
+Explain how each factor influences the result.
+4.3 Deterministic execution
+Identical snapshots and inputs must produce identical results.
+Implement deterministic ordering, candidate selection, and SHA-256 tie-breaking.
+4.4 Search limits and statuses
+Respect the approved search limits.
+Report the correct termination status.
+Distinguish between:
+Proven optimal results.
+Feasible but not proven optimal results.
+Time-limited results.
+Infeasible results.
+Unexpected failures.
+4.5 Assignment validation
+Before returning an engine result, validate:
+No duplicate employee assignments within prohibited scopes.
+No hard-constraint violations.
+Correct Primary and Standby counts.
+Correct employee eligibility.
+Correct holiday relationships.
+Correct protected assignment handling.
+Correct staffing gap calculations.
+Never publish an invalid result.
+
+5. PHASE 2 — SINGLE SCHEDULING ORCHESTRATION AND RECONCILIATION
+Implement SchedulingOrchestrator as the single entry point for all scheduling triggers.
+All applicable scheduling events must use the same orchestration and publication pipeline.
+Triggers include:
+New holiday creation.
+Holiday CSV bulk upload.
+Approved employee unavailability.
+Approved employee availability changes, where applicable.
+Approved replacement requests.
+Manual assignment changes.
+Relevant employee eligibility changes.
+Relevant recurring holiday policy changes.
+Administrative recalculation requests.
+Do not create separate competing scheduling implementations.
+5.1 Scheduling flow
+Implement and verify:
+Trigger → Load Affected Scope → Snapshot → Eligibility → AssignmentEngine → Validate → Stale-Snapshot Check → Atomic Publication → Notifications → UI Refresh
+Optimization must happen outside long-running transactions.
+Publication must use short atomic transactions with appropriate locking and concurrency protection.
+5.2 Automatic publication
+Every valid scheduling result must automatically publish.
+There must be no user-facing draft approval step.
+Manual assignments must also publish automatically.
+Do not show provisional or unpublished roster states to normal users.
+5.3 Snapshot consistency
+Protect against:
+Concurrent scheduling runs.
+Duplicate triggers.
+Stale optimization results.
+Duplicate publication.
+Partial updates.
+Inconsistent roster versions.
+Use appropriate idempotency, locking, and stale-snapshot validation.
+5.4 Historical immutability
+Never silently modify historical published assignments.
+Apply recalculation only to the affected future dates and permitted scope.
+Maintain complete assignment change lineage.
+
+6. PHASE 3 — HOLIDAY CREATION AND CSV BULK UPLOAD
+Current reported problems:
+Holiday creation is not working correctly.
+CSV bulk upload partially works but uploaded holidays are not synchronized properly with the roster.
+AssignmentEngine is not consistently triggered after these operations.
+Fix the complete workflow.
+Individual holiday creation
+When an authorized manager or admin creates a holiday:
+Validate the holiday.
+Persist it correctly.
+Apply recurring holiday policies where relevant.
+Trigger SchedulingOrchestrator.
+Run the AssignmentEngine for the affected scope.
+Validate the outcome.
+Automatically publish the valid result.
+Record staffing gaps if necessary.
+Create notifications.
+Synchronize every relevant frontend view.
+CSV bulk upload
+When uploading multiple holidays:
+Validate the complete file.
+Identify duplicate and invalid records.
+Persist valid records safely.
+Avoid unnecessary scheduling execution for every individual row.
+Trigger the scheduling orchestrator once for the complete affected scope.
+Run the engine once for the relevant batch.
+Validate and publish atomically.
+Record rejected rows with understandable error messages.
+Synchronize the calendar, team grid, roster, and dashboards.
+Report imported, rejected, and scheduled record counts accurately.
+Ensure that CSV upload and manual holiday creation produce consistent scheduling behaviour.
+
+7. PHASE 4 — UNAVAILABILITY AND REPLACEMENT WORKFLOWS
+7.1 Unavailability requests
+Current problem: unavailability requests are not synchronized correctly.
+Implement:
+Employee submits an unavailability request.
+Request is stored with the correct status.
+Relevant manager receives the request.
+Manager approves or rejects it.
+Rejected requests must not change assignments.
+Approved requests update the employee's availability.
+Trigger SchedulingOrchestrator for affected future holidays.
+Recalculate assignments.
+Automatically publish valid results.
+Notify affected employees and managers.
+Synchronize every frontend view.
+An employee must not become unavailable merely because a request was submitted.
+Only an approved request changes scheduling eligibility.
+If an approved unavailability affects an existing future assignment, the engine must find a valid replacement or record a staffing gap.
+7.2 Replacement request UI
+Current problem: the replacement form asks employees for a Published Assignment ID that they do not know.
+Remove that requirement from the user-facing workflow.
+Instead:
+Load the employee's published assignments.
+Show their assigned holiday dates.
+Let the employee select the assignment they want replaced.
+Allow them to submit a replacement request with the necessary details.
+Resolve the internal assignment ID on the server.
+Validate ownership and assignment status.
+Prevent requests against another employee's assignment.
+Never trust a client-supplied assignment ID without authorization validation.
+7.3 ADR-014 — Immediate Standby promotion
+Implement this exact approved workflow.
+When a replacement request for a published Primary assignment is approved:
+Identify Standby assignments for the exact same holiday.
+Revalidate Standby employee eligibility and availability.
+Order eligible candidates by slot number ascending, then assignment ID ascending.
+Promote the first eligible Standby employee to Primary.
+Release the original Primary employee.
+Backfill the vacant Standby position if possible.
+If no Standby backfill is possible, create a Standby StaffingGap.
+If no eligible Standby exists, release the original Primary and record a Primary staffing gap.
+Never leave the original Primary assignment incorrectly assigned.
+Publish the result immediately and atomically.
+Preserve assignment history and audit lineage.
+Notify affected employees and managers.
+The promoted employee's assignment should be protected from ordinary recalculation, but hard constraints must always override the protection.
+Implement concurrency safety and idempotency so repeated approval requests cannot cause duplicate promotions.
+
+8. PHASE 5 — STAFFING GAPS AND NOTIFICATIONS
+8.1 Staffing gaps
+Implement explicit StaffingGap records for unfilled Primary and Standby positions.
+Ensure:
+Correct holiday and slot association.
+Correct staffing type.
+Clear manager visibility.
+Accurate dashboard counts.
+No fake employee assignment used to hide a gap.
+Gaps are recalculated and resolved when staffing becomes available.
+8.2 NotificationOutbox and NotificationDeliveryWorker
+Implement the approved transactional outbox approach.
+Relevant notification triggers include:
+New roster publication.
+Published roster changes.
+Assignment changes affecting employees.
+Approved unavailability.
+Approved/rejected replacement requests.
+Standby promotion to Primary.
+Staffing gaps requiring manager attention.
+Day-before reminders.
+Assignment-day reminders.
+Email behaviour
+Send a default email to relevant users when a roster is newly created or changed, asking them to check their assigned dates.
+Implement reminders:
+One day before the assignment.
+On the assignment day.
+Use organization timezone.
+Avoid unnecessary duplicate notifications.
+Use deterministic idempotency keys.
+Do not include private replacement reasons in employee notification emails.
+Local verification
+Do not require external SMTP configuration unless it already exists and is intentionally configured.
+Verify locally:
+Outbox event persistence.
+Transaction rollback behaviour.
+Worker event pickup.
+Successful processing.
+Retry handling.
+Failed delivery state.
+Template rendering.
+Notification recipient correctness.
+Duplicate prevention.
+Delivery logs and status.
+Clearly distinguish successful local outbox/worker processing from real-world email delivery.
+
+9. PHASE 6 — FRONTEND AND BACKEND RECONCILIATION
+Inspect all frontend screens and APIs.
+Fix the following reported problems.
+9.1 Remove user-facing draft functionality
+Remove or disable obsolete user-facing pages and navigation for:
+Generate Draft.
+Versions & Revisions.
+/roster/1/generate.
+/roster/1/history.
+Preserve internal version history and audit records.
+Do not delete backend versioning functionality needed by RosterPublisher.
+9.2 Holiday permissions
+Both authorized managers and admins must be able to create holidays.
+Support creation through:
+Calendar date selection.
+Explicit Create Holiday action.
+Enforce permissions in the backend, not only in the frontend.
+9.3 Team Lead Assignment selector
+Correct alignment, usability, and data binding in the Create Employee UI.
+Ensure the selected team lead is correctly persisted and displayed.
+9.4 Unauthorized UI
+Hide navigation items and actions that users are not authorized to access.
+Do not display confusing Access Denied pages as normal navigation destinations.
+Maintain backend authorization. Hiding UI is not a replacement for security.
+9.5 Calendar Team Grid
+Ensure the Team Grid:
+Displays relevant team members.
+Displays assigned dates.
+Clearly marks assigned days as Assigned.
+Displays Primary and Standby roles correctly.
+Reflects newly published changes.
+Shows staffing gaps clearly.
+Uses the same authoritative data as the main roster.
+9.6 Eliminate draft messaging
+Remove obsolete user-facing messaging such as:
+Viewing Draft v1 — not published
+All normal roster views must show the latest published roster.
+9.7 Synchronize all UI surfaces
+After a scheduling operation, verify consistency across:
+Main calendar.
+Team Grid.
+Roster page.
+Employee dashboard.
+Manager dashboard.
+Assignment details.
+Replacement request page.
+Unavailability page.
+Staffing gap views.
+Notification views.
+Fix stale API responses, caching issues, inconsistent DTOs, incorrect state handling, and incorrect frontend refresh behaviour.
+Also investigate and fix known issues involving:
+params.replacementId.
+Import template routing.
+Dead navigation links.
+Incorrect request/response field mappings.
+Any API returning data that differs from the authoritative published roster.
+Do not merely hide broken functionality.
+
+10. PHASE 7 — REQUIRED SEVEN BEFORE/AFTER WORKFLOW SIMULATIONS
+Provide seven concrete workflow simulations demonstrating the old behaviour and corrected behaviour.
+For every scenario, show:
+Initial database state.
+Initial roster.
+User action.
+Backend execution flow.
+AssignmentEngine decision.
+Before state.
+After state.
+Published changes.
+Notifications generated.
+Expected frontend updates.
+Verification evidence.
+Required scenarios:
+Scenario 1 — Individual holiday creation
+Create a new holiday and show how the engine automatically assigns employees and publishes the roster.
+Scenario 2 — CSV bulk holiday upload
+Upload multiple holidays and demonstrate one consolidated scheduling execution and correct roster synchronization.
+Scenario 3 — Approved unavailability
+An employee requests unavailability for a date on which they already have a future assignment. Show approval, reassignment, publication, and notifications.
+Scenario 4 — Rejected unavailability
+Show that rejection does not change employee eligibility or published assignments.
+Scenario 5 — Approved Primary replacement with available Standby
+Show the immediate same-holiday Standby-to-Primary promotion under ADR-014.
+Scenario 6 — Approved Primary replacement without eligible Standby
+Show release of the original Primary, creation of a Primary staffing gap, manager notification, and correct publication.
+Scenario 7 — Manual assignment
+A manager manually changes an assignment. Show automatic publication, assignment history, notifications, and synchronization across all UI views.
+Use realistic employee and holiday examples, but do not invent test results. Execute the scenarios using test fixtures or controlled local test data and clearly label any simulation that is illustrative rather than actually executed.
+
+11. PHASE 8 — AUTOMATED TESTING
+Run the existing suites:
+mvn test
+node --test frontend/tests/frontend.test.mjs
+node scripts/seed-qa-data.mjs
+Use Playwright browser testing against:
+Frontend: http://localhost:4174
+Backend: http://127.0.0.1:8080
+Inspect the actual project scripts before executing them.
+Do not overwrite or reset existing database data when seeding.
+If a seed script is not safe to rerun, inspect and adapt the test setup without destructive operations.
+Required backend test coverage
+Test:
+AssignmentEngine hard constraints.
+EligibilityService.
+Deterministic engine execution.
+Search termination statuses.
+Primary workload balancing.
+Standby workload balancing.
+Staffing gaps.
+Protected assignment behaviour.
+Hard constraints overriding pins.
+Individual holiday scheduling.
+CSV bulk scheduling.
+Approved unavailability.
+Rejected unavailability.
+Replacement approval.
+ADR-014 Standby promotion.
+No eligible Standby case.
+Concurrent scheduling.
+Stale snapshot rejection.
+Publication atomicity.
+Historical immutability.
+NotificationOutbox.
+NotificationDeliveryWorker.
+Notification retries and idempotency.
+Organization timezone and reminders.
+Authorization.
+Required frontend and browser tests
+Use Playwright to verify:
+Login and role-specific access.
+Employee creation.
+Team Lead selector.
+Individual holiday creation.
+Holiday CSV upload.
+Calendar updates.
+Team Grid.
+Primary and Standby display.
+Unavailability submission.
+Manager approval and rejection.
+Replacement request without Published Assignment ID.
+ADR-014 result display.
+Staffing gap visibility.
+Manual assignment.
+Roster synchronization.
+Notification UI.
+No draft pages or messages.
+No dead links.
+No console errors.
+No failed critical API requests.
+Manually click every important button and verify its actual effect.
+Do not rely only on DOM presence or HTTP 200 responses.
+Verify database state and visible UI state after each critical operation.
+
+12. PHASE 9 — ADDITIONAL QUALITY CHECKS
+Inspect and run any additional relevant project checks you discover, including:
+Maven build.
+Frontend syntax validation.
+Static analysis.
+Database migration validation.
+API integration tests.
+Repository consistency checks.
+Dependency issues.
+Security and authorization checks.
+Add missing regression tests for every root cause fixed.
+Do not weaken or delete existing tests simply to make the build pass.
+If a test fails:
+Identify the actual root cause.
+Correct the implementation.
+Rerun the affected test.
+Rerun the broader relevant suite.
+Record the result honestly.
+
+13. PHASE 10 — REQUIRED ASSIGNMENT ENGINE TECHNICAL EXPLANATION
+In the final completion summary, provide a detailed technical explanation without creating additional architecture document files.
+Explain:
+What AssignmentEngine does.
+How scheduling starts.
+How the snapshot is built.
+How EligibilityService filters candidates.
+How hard constraints are enforced.
+How candidate combinations are explored.
+How branch-and-bound works in this implementation.
+How the lexicographic objective hierarchy works.
+How Primary workload fairness is calculated.
+How Standby workload fairness is calculated.
+How team pairing preferences work.
+How days-since-last-Primary is considered.
+How deterministic SHA-256 tie-breaking works.
+How search limits affect the result.
+What each engine status means.
+How invalid results are prevented from publishing.
+How SchedulingOrchestrator handles each trigger.
+How RosterPublisher performs atomic publication.
+How stale snapshots and concurrency are handled.
+How StaffingGap records are created and resolved.
+How replacement approval interacts with ADR-014.
+How notifications are generated.
+How frontend views receive the published roster.
+Include a realistic worked example showing employees, holidays, eligibility, candidate selection, and final assignments.
+Clearly distinguish hard constraints from soft optimization preferences.
+Do not describe a feature as implemented unless the code and tests confirm it.
+
+14. EXECUTION STRATEGY
+Work in these sequential implementation batches:
+Batch
+Work
+0
+Baseline audit and root-cause tracing
+1
+Backend correctness and shared eligibility
+2
+AssignmentEngine implementation and tests
+3
+SchedulingOrchestrator and atomic publication
+4
+Holiday creation and CSV synchronization
+5
+Unavailability and replacement workflows
+6
+ADR-014 Standby promotion
+7
+Staffing gaps and notifications
+8
+Frontend reconciliation and permissions
+9
+Integration, regression, and Playwright testing
+10
+Seven workflow simulations and final technical report
+
+You may delegate independent investigations, but coordinate changes carefully.
+Avoid multiple agents modifying the same core files simultaneously.
+After each batch:
+Review the diff.
+Run relevant tests.
+Fix regressions.
+Preserve working-tree changes.
+Continue automatically.
+Do not stop after Batch 0.
+Do not stop after reporting that implementation is complete if verification has not been performed.
+
+15. FINAL ACCEPTANCE CRITERIA
+The task is complete only when:
+The AssignmentEngine follows the approved architecture.
+SchedulingOrchestrator handles every applicable trigger.
+Individual holiday creation triggers scheduling.
+CSV bulk upload triggers consolidated scheduling.
+Approved unavailability triggers recalculation.
+Rejected unavailability does not change assignments.
+Replacement requests no longer require employees to know internal assignment IDs.
+ADR-014 works correctly.
+Valid feasible results automatically publish.
+Infeasible or failed results preserve the previous published roster.
+Staffing gaps are correctly recorded.
+Notifications are generated and locally verified.
+Managers and admins have the correct permissions.
+Team Grid and calendar reflect published assignments.
+Obsolete user-facing draft functionality is removed.
+All critical frontend and backend views are synchronized.
+Existing and new regression tests pass, or remaining failures are explicitly documented.
+Playwright checks provide actual evidence.
+The seven workflow simulations are completed.
+The AssignmentEngine technical explanation is included in the final report.
+
+16. FINAL COMPLETION REPORT
+At the end, provide a clear report containing:
+A. Executive summary
+What was actually implemented and what remains incomplete.
+B. Root causes
+Original problems and their verified causes.
+C. AssignmentEngine
+Detailed technical explanation and actual decision-making example.
+D. Scheduling reconciliation
+Every trigger and its verified end-to-end flow.
+E. ADR-014
+Exact implementation and test evidence.
+F. Frontend reconciliation
+Pages, components, APIs, permissions, and synchronization changes.
+G. Database changes
+Migrations, schema changes, data-safety precautions, and current migration status.
+H. Notifications
+Outbox persistence, worker execution, templates, retries, and delivery states.
+I. Seven before/after workflow simulations
+All seven required scenarios.
+J. Test results
+For each test command, report:
+Exact command.
+Whether it was executed.
+Passed count.
+Failed count.
+Skipped count.
+Relevant output.
+Remaining failures.
+K. Playwright verification
+Actual pages visited, actions performed, expected results, observed results, and failures.
+L. Modified files
+List important modified and added files with their purpose.
+M. Remaining issues
+Clearly distinguish blockers, non-blocking issues, and unverified functionality.
+N. How to run locally
+Exact commands to start the backend, frontend, and required services.
+O. Manual acceptance checklist
+Anything that genuinely still requires my manual confirmation.
+Use evidence from actual execution.
+Never fabricate successful tests, screenshots, database results, or completed workflow simulations.
+
+FINAL INSTRUCTION
+Start with the baseline audit and immediately proceed into implementation.
+Do not return only a plan.
+Do not ask me to repeat requirements already documented.
+Do not introduce new architecture unnecessarily.
+Do not create additional architecture document files.
+Do not stop because one test fails. Investigate and fix it.
+Your goal is to deliver a fully reconciled, reliable, automatically published Holiday Support Roster with a correct AssignmentEngine and verified end-to-end workflows, while preserving the existing local project and its data.
+Begin now.
+

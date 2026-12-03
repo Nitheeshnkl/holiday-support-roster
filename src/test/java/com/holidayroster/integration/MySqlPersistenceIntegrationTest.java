@@ -65,6 +65,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -157,6 +158,9 @@ class MySqlPersistenceIntegrationTest {
     MockMvc mockMvc;
 
     @Autowired
+    AuthenticationManager authenticationManager;
+
+    @Autowired
     BCryptPasswordEncoder passwordEncoder;
 
     @Autowired
@@ -212,6 +216,7 @@ class MySqlPersistenceIntegrationTest {
         properties.add("DB_MIGRATION_USERNAME", MYSQL::getUsername);
         properties.add("DB_MIGRATION_PASSWORD", MYSQL::getPassword);
         properties.add("SESSION_COOKIE_SECURE", () -> "false");
+        properties.add("app.organization.timezone", () -> "UTC");
         properties.add("security.login-throttle.hmac-secret",
                 () -> "integration-only-hmac-secret-not-for-production-32-bytes");
         properties.add("security.login-throttle.account-max-attempts", () -> "40");
@@ -234,11 +239,11 @@ class MySqlPersistenceIntegrationTest {
         var applied = Arrays.stream(flyway.info().applied())
                 .filter(migration -> migration.getVersion() != null)
                 .toList();
-        assertThat(applied).hasSize(28);
+        assertThat(applied).hasSize(30);
         assertThat(applied).extracting(migration -> migration.getVersion().getVersion())
                 .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
                         "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26",
-                        "27", "28");
+                        "27", "28", "29", "30");
         assertThat(applied).allSatisfy(migration -> assertThat(migration.getState()).isEqualTo(MigrationState.SUCCESS));
 
         assertTableExists("audit_event");
@@ -287,6 +292,7 @@ class MySqlPersistenceIntegrationTest {
         assertThat(columnIsNullable("employee", "employment_start_date")).isTrue();
         assertThat(columnLength("team", "team_name")).isEqualTo(160);
         assertConstraintExists("availability_record", "ck_availability_dates");
+        assertConstraintExists("availability_record", "ck_availability_status");
         assertIndexExists("availability_record", "ix_availability_employee_interval");
         assertThat(replacementRequests.findVisible(null, 999L, 999L, PageRequest.of(0, 10)).getTotalElements())
                 .isZero();
@@ -356,6 +362,21 @@ class MySqlPersistenceIntegrationTest {
                     template_code, delivery_status, attempt_count, created_at_utc, updated_at_utc)
                 VALUES (?, 'TEST', 'IntegrationTest', 1, 'integration-test', 'INVALID', 0, ?, ?)
                 """, "mysql-invalid-" + UUID.randomUUID(), now, now));
+
+        String suffix = UUID.randomUUID().toString();
+        long employeeId = insertEmployee("AV-" + suffix.substring(0, 8), "Availability",
+                suffix + "@example.test", now);
+        long availabilityId = insertAndGetId("""
+                INSERT INTO availability_record (employee_id, availability_type, start_date, end_date,
+                    recorded_at_utc, status, created_at_utc, updated_at_utc)
+                VALUES (?, 'UNAVAILABLE', ?, ?, ?, 'PENDING', ?, ?)
+                """, employeeId, now.toLocalDate(), now.toLocalDate(), now, now, now);
+        assertThat(jdbc.update("UPDATE availability_record SET status = 'APPROVED' WHERE id = ?", availabilityId))
+                .isEqualTo(1);
+        assertThat(jdbc.update("UPDATE availability_record SET status = 'REJECTED' WHERE id = ?", availabilityId))
+                .isEqualTo(1);
+        assertThrows(org.springframework.dao.DataAccessException.class, () -> jdbc.update(
+                "UPDATE availability_record SET status = 'INVALID' WHERE id = ?", availabilityId));
 
         assertConstraintExists("notification_outbox", "fk_notification_outbox_recipient_user_account");
         assertThat(jdbc.queryForObject("""
@@ -883,6 +904,45 @@ class MySqlPersistenceIntegrationTest {
         } finally {
             executor.shutdown();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    @Order(14)
+    void adminAndMemberCanAuthenticateThroughTheSessionEndpoint() throws Exception {
+        Instant now = Instant.now();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDateTime nowUtc = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+        String password = "IntegrationLogin#2026";
+        String passwordHash = passwordEncoder.encode(password);
+
+        for (String role : List.of("ADMIN", "MEMBER")) {
+            String suffix = UUID.randomUUID().toString();
+            String username = "login-" + role.toLowerCase() + "-" + suffix;
+            long employeeId = insertEmployee("LG-" + suffix.substring(0, 8), "Login",
+                    suffix + "@example.test", nowUtc);
+            long accountId = insertAccount(employeeId, username, suffix + "-account@example.test", nowUtc);
+            jdbc.update("""
+                    UPDATE user_account
+                    SET password_hash = ?, account_status = 'ACTIVE', password_changed_at_utc = ?
+                    WHERE id = ?
+                    """, passwordHash, nowUtc, accountId);
+            assignRole(accountId, accountId, role, today, nowUtc);
+            assertThat(authenticationManager.authenticate(
+                    UsernamePasswordAuthenticationToken.unauthenticated(username, password)).isAuthenticated())
+                    .isTrue();
+
+            MvcResult result = mockMvc.perform(post("/api/v2/session/login")
+                            .with(csrf())
+                            .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"username":"%s","password":"%s"}
+                                    """.formatted(username, password)))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                    .andReturn();
+
+            assertThat(result.getRequest().getSession(false)).isNotNull();
+            assertThat(result.getResponse().getContentAsString()).contains("\"ROLE_" + role + "\"");
         }
     }
 
