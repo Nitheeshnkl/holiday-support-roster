@@ -22,4 +22,13 @@ public final class RecurringHolidayPolicy {
         int saturdayOrdinal = ((date.getDayOfMonth() - 1) / 7) + 1;
         return saturdayOrdinal == 2 ? "SECOND_SATURDAY_RECURRING" : "FOURTH_SATURDAY_RECURRING";
     }
+
+    public static String displayName(LocalDate date) {
+        return switch (classification(date)) {
+            case "SUNDAY_RECURRING" -> "Sunday";
+            case "SECOND_SATURDAY_RECURRING" -> "Second Saturday";
+            case "FOURTH_SATURDAY_RECURRING" -> "Fourth Saturday";
+            default -> "Recurring Holiday";
+        };
+    }
 }

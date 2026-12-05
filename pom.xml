@@ -18,8 +18,8 @@
     <description>Holiday Support Roster Management System backend</description>
 
     <properties>
-        <java.version>25</java.version>
-        <maven.compiler.release>25</maven.compiler.release>
+        <java.version>26</java.version>
+        <maven.compiler.release>26</maven.compiler.release>
     </properties>
 
     <dependencies>

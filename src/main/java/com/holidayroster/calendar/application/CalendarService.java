@@ -108,10 +108,6 @@ public class CalendarService {
             java.util.List<Long> manualEmployeeIds, Authentication caller) {
         requireManage(caller);
         verifyCapacity(date, primary, standby);
-        if (RecurringHolidayPolicy.isRecurringHoliday(date)) {
-            throw new OrganizationService.OrganizationValidationException(
-                    "This date is already covered by the recurring holiday policy.");
-        }
         if (holidays.existsByHolidayDateAndIdNot(date, -1L)) {
             throw conflict("Holiday date already exists.");
         }
@@ -157,10 +153,6 @@ public class CalendarService {
             java.util.List<Long> manualEmployeeIds, Authentication caller) {
         requireManage(caller);
         verifyCapacity(date, primary, standby);
-        if (RecurringHolidayPolicy.isRecurringHoliday(date)) {
-            throw new OrganizationService.OrganizationValidationException(
-                    "This date is already covered by the recurring holiday policy.");
-        }
         Holiday holiday = holidays.findByIdForUpdate(id).orElseThrow(() -> notFound("Holiday not found."));
         version(ifMatch, holiday.getRowVersion());
         if (holidays.existsByHolidayDateAndIdNot(date, id)) {
@@ -377,13 +369,6 @@ public class CalendarService {
                         primary, standby, normStatus, "DUPLICATE",
                         "Holiday already exists on " + parsedDate + " (" + existing.getName() + ").",
                         existing.getId()));
-                continue;
-            }
-            if (RecurringHolidayPolicy.isRecurringHoliday(parsedDate)) {
-                rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,
-                        primary, standby, normStatus, "DUPLICATE",
-                        "Recurring holiday policy already covers " + parsedDate + "; no separate record is required.",
-                        null));
                 continue;
             }
             rows.add(new ParsedHolidayRow(rowNumber, name, dateRaw, parsedDate, desc, cat,

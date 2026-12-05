@@ -195,8 +195,8 @@ public class OrganizationService {
 
     public String employeeImportTemplateCsv(Authentication caller) {
         requireOrg(caller, "ORG.USER.MANAGE", true);
-        return "employee_code,first_name,last_name,email,role,team_code,team_lead_team_codes,employment_start_date,employment_end_date,status\n"
-                + "EMP001,Alex,Example,alex@example.com,MEMBER,TEAM-A,,2026-01-01,,ACTIVE\n";
+        return "employee_code,first_name,last_name,email,role,team_code,team_lead_team_codes,employment_start_date,employment_end_date,status,rotation_eligible,rotation_start_date,rotation_end_date,team_membership_start_date,team_membership_end_date\n"
+                + "EMP001,Alex,Example,alex@example.com,MEMBER,TEAM-A,,2026-01-01,,ACTIVE,true,2026-01-01,,2026-01-01,\n";
     }
 
     @Transactional(readOnly = true)
@@ -229,9 +229,14 @@ public class OrganizationService {
                 continue;
             }
             try {
-                Employee createdEmployee = createEmployee(row.employeeCode(), row.firstName(), row.lastName(), row.email(),
-                        row.employmentStartDate(), row.employmentEndDate(), null, null,
-                        row.roleCode(), row.teamId(), row.teamLeadTeamIds(), caller);
+                LocalDate eligibleFrom = row.rotationEligible() ? row.rotationStartDate() : null;
+                LocalDate eligibleTo = row.rotationEligible() ? row.rotationEndDate() : null;
+                Employee createdEmployee = createEmployeeWithMembershipDates(
+                        row.employeeCode(), row.firstName(), row.lastName(), row.email(),
+                        row.employmentStartDate(), row.employmentEndDate(),
+                        eligibleFrom, eligibleTo,
+                        row.roleCode(), row.teamId(), row.teamLeadTeamIds(),
+                        row.teamMembershipStartDate(), row.teamMembershipEndDate(), caller);
                 if ("INACTIVE".equals(row.employmentStatus())) {
                     setEmployeeActive(createdEmployee.getId(), "\"" + createdEmployee.getRowVersion() + "\"",
                             false, caller);
@@ -320,6 +325,11 @@ public class OrganizationService {
             String endRaw = csvValue(values, columns.get("employment_end_date"));
             String status = csvValue(values, columns.get("status"));
             if (status.isBlank()) status = "ACTIVE";
+            String rotationEligibleRaw = csvValue(values, columns.get("rotation_eligible"));
+            String rotationStartRaw = csvValue(values, columns.get("rotation_start_date"));
+            String rotationEndRaw = csvValue(values, columns.get("rotation_end_date"));
+            String membershipStartRaw = csvValue(values, columns.get("team_membership_start_date"));
+            String membershipEndRaw = csvValue(values, columns.get("team_membership_end_date"));
 
             List<String> errors = new ArrayList<>();
             if (code.isBlank() || code.length() > 40) errors.add("employee_code is required (max 40)");
@@ -332,6 +342,7 @@ public class OrganizationService {
             if (!Set.of("ACTIVE", "INACTIVE").contains(status.toUpperCase(Locale.ROOT))) {
                 errors.add("status must be ACTIVE or INACTIVE");
             }
+            String normalizedStatus = status.toUpperCase(Locale.ROOT);
 
             LocalDate start = null;
             if (!startRaw.isBlank()) {
@@ -345,6 +356,65 @@ public class OrganizationService {
             }
             if (start != null && end != null && end.isBefore(start)) {
                 errors.add("employment_end_date must not precede employment_start_date");
+            }
+
+            boolean rotationEligible;
+            if (rotationEligibleRaw.isBlank()) {
+                rotationEligible = "ACTIVE".equals(normalizedStatus) && !"ADMIN".equals(role);
+            } else {
+                String normRot = rotationEligibleRaw.trim().toLowerCase(Locale.ROOT);
+                if (Set.of("true", "yes", "1", "y").contains(normRot)) {
+                    rotationEligible = true;
+                } else if (Set.of("false", "no", "0", "n").contains(normRot)) {
+                    rotationEligible = false;
+                } else {
+                    rotationEligible = false;
+                    errors.add("rotation_eligible must be true or false");
+                }
+            }
+            if (rotationEligible && "ADMIN".equals(role)) {
+                errors.add("ADMIN role cannot be rotation_eligible=true");
+                rotationEligible = false;
+            }
+            if (rotationEligible && "INACTIVE".equals(normalizedStatus)) {
+                errors.add("INACTIVE employees cannot be rotation_eligible=true");
+                rotationEligible = false;
+            }
+
+            LocalDate rotationStart = null;
+            if (!rotationStartRaw.isBlank()) {
+                try { rotationStart = LocalDate.parse(rotationStartRaw); }
+                catch (DateTimeParseException exception) { errors.add("rotation_start_date must be YYYY-MM-DD"); }
+            } else if (rotationEligible) {
+                rotationStart = start != null ? start : businessDates.today();
+            }
+            LocalDate rotationEnd = null;
+            if (!rotationEndRaw.isBlank()) {
+                try { rotationEnd = LocalDate.parse(rotationEndRaw); }
+                catch (DateTimeParseException exception) { errors.add("rotation_end_date must be YYYY-MM-DD"); }
+            } else if (rotationEligible) {
+                rotationEnd = end;
+            }
+            if (rotationStart != null && rotationEnd != null && rotationEnd.isBefore(rotationStart)) {
+                errors.add("rotation_end_date must not precede rotation_start_date");
+            }
+
+            LocalDate membershipStart = null;
+            if (!membershipStartRaw.isBlank()) {
+                try { membershipStart = LocalDate.parse(membershipStartRaw); }
+                catch (DateTimeParseException exception) { errors.add("team_membership_start_date must be YYYY-MM-DD"); }
+            } else {
+                membershipStart = start != null ? start : businessDates.today();
+            }
+            LocalDate membershipEnd = null;
+            if (!membershipEndRaw.isBlank()) {
+                try { membershipEnd = LocalDate.parse(membershipEndRaw); }
+                catch (DateTimeParseException exception) { errors.add("team_membership_end_date must be YYYY-MM-DD"); }
+            } else {
+                membershipEnd = end;
+            }
+            if (membershipStart != null && membershipEnd != null && membershipEnd.isBefore(membershipStart)) {
+                errors.add("team_membership_end_date must not precede team_membership_start_date");
             }
 
             Long teamId = null;
@@ -377,20 +447,38 @@ public class OrganizationService {
                 if (!seenEmails.add(email.toLowerCase(Locale.ROOT))) errors.add("Duplicate email in CSV");
             }
 
-            String normalizedStatus = status.toUpperCase(Locale.ROOT);
+            boolean assignable = errors.isEmpty() && "ACTIVE".equals(normalizedStatus) && rotationEligible && !"ADMIN".equals(role);
+            String eligibilityReason;
+            if ("ADMIN".equals(role)) {
+                eligibilityReason = "Excluded: ADMIN accounts cannot be assigned to holiday support rotation.";
+            } else if (!"ACTIVE".equals(normalizedStatus)) {
+                eligibilityReason = "Excluded: employment status is INACTIVE.";
+            } else if (!rotationEligible) {
+                eligibilityReason = "Excluded: rotation_eligible is false (manual/auto assignment disabled).";
+            } else {
+                eligibilityReason = "Eligible for manual & automatic assignment from " + rotationStart
+                        + (rotationEnd != null ? " to " + rotationEnd : " (open-ended)") + ".";
+            }
+
             if (!errors.isEmpty()) {
                 rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
                         role, teamId, leadTeamIds.stream().distinct().toList(), start, end,
-                        normalizedStatus, "INVALID", String.join("; ", errors)));
+                        normalizedStatus, "INVALID", String.join("; ", errors),
+                        rotationEligible, rotationStart, rotationEnd, membershipStart, membershipEnd,
+                        false, false, eligibilityReason));
             } else if (existingCodes.contains(code.toUpperCase(Locale.ROOT))
                     || existingEmails.contains(email.toLowerCase(Locale.ROOT))) {
                 rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
                         role, teamId, leadTeamIds.stream().distinct().toList(), start, end,
-                        normalizedStatus, "DUPLICATE", "Employee code or email already exists."));
+                        normalizedStatus, "DUPLICATE", "Employee code or email already exists.",
+                        rotationEligible, rotationStart, rotationEnd, membershipStart, membershipEnd,
+                        assignable, assignable, eligibilityReason));
             } else {
                 rows.add(new EmployeeBulkImportRow(rowNumber, code, firstName, lastName, email,
                         role, teamId, leadTeamIds.stream().distinct().toList(), start, end,
-                        normalizedStatus, "VALID", "Ready to import."));
+                        normalizedStatus, "VALID", "Ready to import.",
+                        rotationEligible, rotationStart, rotationEnd, membershipStart, membershipEnd,
+                        assignable, assignable, eligibilityReason));
             }
         }
         return rows;
@@ -426,7 +514,19 @@ public class OrganizationService {
     public record EmployeeBulkImportRow(int rowNumber, String employeeCode, String firstName,
             String lastName, String email, String roleCode, Long teamId, List<Long> teamLeadTeamIds,
             LocalDate employmentStartDate, LocalDate employmentEndDate, String employmentStatus,
-            String validationStatus, String message) {}
+            String validationStatus, String message,
+            boolean rotationEligible, LocalDate rotationStartDate, LocalDate rotationEndDate,
+            LocalDate teamMembershipStartDate, LocalDate teamMembershipEndDate,
+            boolean manualAssignmentEligible, boolean autoAssignmentEligible, String eligibilityReason) {
+        public EmployeeBulkImportRow(int rowNumber, String employeeCode, String firstName,
+                String lastName, String email, String roleCode, Long teamId, List<Long> teamLeadTeamIds,
+                LocalDate employmentStartDate, LocalDate employmentEndDate, String employmentStatus,
+                String validationStatus, String message) {
+            this(rowNumber, employeeCode, firstName, lastName, email, roleCode, teamId, teamLeadTeamIds,
+                    employmentStartDate, employmentEndDate, employmentStatus, validationStatus, message,
+                    false, null, null, employmentStartDate, employmentEndDate, false, false, "");
+        }
+    }
     public record EmployeeBulkImportResult(int createdCount, int skippedCount, int failedCount,
                                            List<EmployeeBulkImportError> errors) {}
     public record EmployeeBulkImportError(int rowNumber, String employeeCode, String message) {}
@@ -434,6 +534,17 @@ public class OrganizationService {
     public Employee createEmployee(String code, String firstName, String lastName, String email,
             LocalDate employmentStart, LocalDate employmentEnd, LocalDate eligibleFrom,
             LocalDate eligibleTo, String roleCode, Long teamId, List<Long> teamLeadTeamIds,
+            Authentication caller) {
+        return createEmployeeWithMembershipDates(code, firstName, lastName, email,
+                employmentStart, employmentEnd, eligibleFrom, eligibleTo, roleCode, teamId,
+                teamLeadTeamIds, null, null, caller);
+    }
+
+    @Transactional
+    public Employee createEmployeeWithMembershipDates(String code, String firstName, String lastName, String email,
+            LocalDate employmentStart, LocalDate employmentEnd, LocalDate eligibleFrom,
+            LocalDate eligibleTo, String roleCode, Long teamId, List<Long> teamLeadTeamIds,
+            LocalDate membershipStartOverride, LocalDate membershipEndOverride,
             Authentication caller) {
         String resolvedRole = (roleCode == null || roleCode.isBlank())
                 ? "MEMBER" : roleCode.trim().toUpperCase(java.util.Locale.ROOT);
@@ -451,12 +562,15 @@ public class OrganizationService {
 
         Employee saved = createEmployee(code, firstName, lastName, email, employmentStart,
                 employmentEnd, eligibleFrom, eligibleTo, resolvedRole, caller);
-        LocalDate assignmentStart = employmentStart != null ? employmentStart : businessDates.today();
+        LocalDate assignmentStart = membershipStartOverride != null
+                ? membershipStartOverride
+                : (employmentStart != null ? employmentStart : businessDates.today());
+        LocalDate assignmentEnd = membershipEndOverride != null ? membershipEndOverride : employmentEnd;
         if ("MEMBER".equals(resolvedRole)) {
-            addMembership(saved.getId(), teamId, assignmentStart, employmentEnd, caller);
+            addMembership(saved.getId(), teamId, assignmentStart, assignmentEnd, caller);
         } else if ("TEAM_LEAD".equals(resolvedRole)) {
             for (Long leadTeamId : teamLeadTeamIds.stream().distinct().toList()) {
-                addMembership(saved.getId(), leadTeamId, assignmentStart, employmentEnd, caller);
+                addMembership(saved.getId(), leadTeamId, assignmentStart, assignmentEnd, caller);
                 Team leadTeam = teams.findById(leadTeamId)
                         .orElseThrow(() -> notFound("Team not found."));
                 appointTeamLead(leadTeamId, "\"" + leadTeam.getRowVersion() + "\"",

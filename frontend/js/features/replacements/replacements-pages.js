@@ -15,7 +15,7 @@ import {
 } from '../../state/session-store.js';
 import { resolveIfMatch } from '../../api/client.js';
 import * as replacementsApi from '../../api/replacements.js';
-import * as rosterApi from '../../api/roster.js';
+import * as historyApi from '../../api/history.js';
 import { isAbortError } from '../../api/errors.js';
 
 export async function renderReplacementListPage({ container, navigate, signal }) {
@@ -104,6 +104,16 @@ export async function renderReplacementListPage({ container, navigate, signal })
 
       clear(listHost);
       const items = data?.items || [];
+      if (canApproveReplacements()) {
+        const pendingCount = items.filter((r) => ['SUBMITTED', 'AWAITING_MANAGER_DECISION'].includes(r.status)).length;
+        listHost.appendChild(
+          createAlert({
+            variant: pendingCount > 0 ? 'info' : 'success',
+            title: pendingCount > 0 ? `${pendingCount} pending replacement request(s) in view` : 'No pending replacement requests in view',
+            message: 'Select any pending request below to review candidate eligibility, designated Standby promotion, and approve or reject.',
+          })
+        );
+      }
       if (!items.length) {
         listHost.appendChild(
           createEmptyState({
@@ -279,43 +289,46 @@ export async function renderCreateReplacementPage({ container, query, session, n
     form
   );
 
-  if (hasPermission('ROSTER.READ') && session?.user?.employeeId != null) {
-    rosterApi
-      .listRosterPeriods({ page: 0, pageSize: 5, signal })
-      .then(async (periods) => {
+  if (hasPermission('DUTY.REPORT.READ') && session?.user?.employeeId != null) {
+    historyApi
+      .getDutyHistory({
+        employeeId: session.user.employeeId,
+        dimension: 'FUTURE_PUBLISHED_PRIMARY',
+        page: 0,
+        pageSize: 50,
+        signal,
+      })
+      .then((res) => {
         if (signal?.aborted) return;
-        const rosters = await Promise.all(
-          (periods?.items || []).slice(0, 3).map((p) =>
-            rosterApi.getRoster(p.id, { status: 'PUBLISHED', signal }).catch(() => null)
-          )
+        const ownPublished = (res?.items || []).filter(
+          (a) => a.assignmentId != null && (a.slotType || 'PRIMARY') === 'PRIMARY'
         );
-        if (signal?.aborted) return;
-        const ownPublished = [];
-        for (const r of rosters) {
-          for (const a of r?.assignments || []) {
-            if (a.employeeId === session.user.employeeId && ['PUBLISHED', 'CURRENT'].includes(a.status)) {
-              ownPublished.push(a);
-            }
-          }
-        }
         if (ownPublished.length) {
           pickerHost.appendChild(
             createField({
               name: 'publishedAssignmentPicker',
-              label: 'Your current published assignments',
+              label: 'Your upcoming PRIMARY duties',
               type: 'select',
               value: initialAssignmentId,
               options: [
-                { value: '', label: 'Select an assignment…' },
+                { value: '', label: 'Select a PRIMARY assignment…' },
                 ...ownPublished.map((a) => ({
-                  value: String(a.id),
-                  label: `${a.holidayName || `Holiday #${a.holidayId}`} (${formatIsoDate(a.holidayDate)}) · ${a.slotType} #${a.slotNumber}`,
+                  value: String(a.assignmentId),
+                  label: `${a.holidayName || `Holiday #${a.holidayId}`} (${formatIsoDate(a.holidayDate)}) · ${a.slotType || 'PRIMARY'} #${a.slotNumber ?? 1}`,
                 })),
               ],
               onChange: (e) => {
                 const input = form.elements.namedItem('originalAssignmentId');
                 if (input && e.target.value) input.value = e.target.value;
               },
+            })
+          );
+        } else {
+          pickerHost.appendChild(
+            createAlert({
+              variant: 'info',
+              title: 'No upcoming PRIMARY assignments found',
+              message: 'You currently have no published PRIMARY holiday duties eligible for replacement.',
             })
           );
         }
@@ -344,7 +357,7 @@ export async function renderCreateReplacementPage({ container, query, session, n
           },
           generateIdempotencyKey('rep-req')
         );
-        showToast('Replacement request submitted; awaiting Manager decision.', {
+        showToast('Replacement request submitted successfully. Waiting for manager approval.', {
           variant: 'success',
         });
         navigate(`/replacements/${created.id}`);
@@ -407,7 +420,7 @@ export async function renderReplacementDetailPage({ container, params, session, 
       clear(host);
 
       const candidates = candidatesData?.items || [];
-      const recused = isRecusedFromReplacement(req, candidates);
+      const recused = isRecusedFromReplacement(req, candidates.filter((c) => c.suggestedStandby));
 
       host.append(
         el(
@@ -523,7 +536,9 @@ export async function renderReplacementDetailPage({ container, params, session, 
           const sortedCandidates = [...candidates].sort(
             (a, b) => Number(Boolean(b.suggestedStandby)) - Number(Boolean(a.suggestedStandby))
           );
-          const selectableCandidates = sortedCandidates.filter((c) => c.eligible && c.available);
+          const selectableCandidates = sortedCandidates.filter(
+            (c) => c.eligible && c.available && c.employeeId !== session?.user?.employeeId
+          );
 
           const decisionPanel = el('section', { className: 'panel stack replacement-decision', 'aria-labelledby': 'rep-decide-h' });
           decisionPanel.appendChild(el('h2', { id: 'rep-decide-h' }, 'Candidate review and Manager decision'));
@@ -566,11 +581,14 @@ export async function renderReplacementDetailPage({ container, params, session, 
           }
 
           const errBox = el('div', { className: 'stack-sm' });
+          const defaultCandidate =
+            selectableCandidates.find((c) => c.suggestedStandby) || selectableCandidates[0] || null;
           const candidateSelectWrapper = createField({
             name: 'replacementEmployeeId',
             label: 'Select eligible replacement employee (required for Approval)',
             type: 'select',
             required: selectableCandidates.length > 0,
+            value: defaultCandidate ? String(defaultCandidate.employeeId) : '',
             options: [
               { value: '', label: 'Select candidate…' },
               ...selectableCandidates.map((c) => ({

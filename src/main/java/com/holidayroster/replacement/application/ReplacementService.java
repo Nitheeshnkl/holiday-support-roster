@@ -180,9 +180,9 @@ public class ReplacementService {
         Holiday holiday = holidays.findById(original.getHolidayId())
                 .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Assignment holiday not found."));
         LocalDate holidayDate = holidayDateSnapshot(version.getId(), holiday.getId());
-        if (RecurringHolidayPolicy.isRecurringHoliday(holidayDate)) {
+        if (holidayDate.isBefore(businessDates.today())) {
             throw new OrganizationService.OrganizationValidationException(
-                    "Ordinary replacements are not permitted on Sundays or second/fourth Saturdays.");
+                    "Past holiday assignments cannot be submitted for replacement.");
         }
         Long standbyAssignmentId = suggestedStandby(version.getId(), holiday, holidayDate, original.getId());
         List<CandidateView> candidates = candidateViews(original, version, originalSlot, holiday,
@@ -227,6 +227,10 @@ public class ReplacementService {
         Holiday holiday = holidays.findById(original.getHolidayId())
                 .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Assignment holiday not found."));
         LocalDate holidayDate = holidayDateSnapshot(version.getId(), holiday.getId());
+        if (holidayDate.isBefore(businessDates.today())) {
+            throw new OrganizationService.OrganizationValidationException(
+                    "Past holiday assignments cannot be submitted for replacement.");
+        }
         requireActiveApprovalGrant(account, request, holidayDate, false, null);
         Long standby = request.getSuggestedStandbyAssignmentId();
         List<CandidateView> result = candidateViews(original, version, slot, holiday, holidayDate, standby);
@@ -296,11 +300,19 @@ public class ReplacementService {
         ReplacementDecision.Value decision = input.decision();
         Long replacementEmployeeId = input.replacementEmployeeId();
         if (decision == null) throw new OrganizationService.OrganizationValidationException("A decision is required.");
-        if (decision == ReplacementDecision.Value.APPROVED && replacementEmployeeId == null) {
-            throw new OrganizationService.OrganizationValidationException("A replacement employee is required for approval.");
-        }
         if (decision == ReplacementDecision.Value.REJECTED && replacementEmployeeId != null) {
             throw new OrganizationService.OrganizationValidationException("A rejected decision must not select a replacement employee.");
+        }
+        List<CandidateView> candidates = decision == ReplacementDecision.Value.APPROVED
+                ? candidateViews(original, parent, oldSlot, holiday, holidayDate, request.getSuggestedStandbyAssignmentId())
+                : List.of();
+        if (decision == ReplacementDecision.Value.APPROVED && replacementEmployeeId == null) {
+            replacementEmployeeId = candidates.stream()
+                    .filter(c -> c.suggestedStandby() && c.eligible() && c.available())
+                    .map(CandidateView::employeeId)
+                    .findFirst()
+                    .orElseThrow(() -> new OrganizationService.OrganizationValidationException(
+                            "No eligible and available Standby employee is available for immediate promotion."));
         }
         ApprovalAuthorityGrant authorityGrant = requireActiveApprovalGrant(approver, request,
                 holidayDate, true, replacementEmployeeId);
@@ -310,9 +322,9 @@ public class ReplacementService {
         Long selectedEmployeeId = null;
         String validation;
         if (decision == ReplacementDecision.Value.APPROVED) {
-            CandidateView selected = candidateViews(original, parent, oldSlot, holiday, holidayDate,
-                            request.getSuggestedStandbyAssignmentId()).stream()
-                    .filter(c -> c.employeeId().equals(replacementEmployeeId))
+            final Long targetEmployeeId = replacementEmployeeId;
+            CandidateView selected = candidates.stream()
+                    .filter(c -> c.employeeId().equals(targetEmployeeId))
                     .findFirst().orElseThrow(() ->
                             new OrganizationService.OrganizationValidationException("Selected employee is not a valid replacement candidate."));
             if (!selected.eligible() || !selected.available()) {
@@ -321,7 +333,7 @@ public class ReplacementService {
             if (selected.suggestedStandby()) {
                 effectiveVersion = createStandbyPromotionRevision(request, original, parent,
                         replacementEmployeeId, approver, now, reason);
-                validation = "Replacement candidate was approved; the promoted Standby vacancy is open for manager resolution. This draft is not effective until a different authorized actor publishes it.";
+                validation = "Designated Standby employee was immediately promoted to Primary and the updated roster was published.";
             } else {
                 effectiveVersion = publishReplacementRevision(request, original, oldSlot, parent,
                         replacementEmployeeId, approver, now, reason);
@@ -411,6 +423,7 @@ public class ReplacementService {
                 replacement = new Assignment(childSlot.getId(), child.getId(), source.getHolidayId(),
                         employeeId, Assignment.Origin.REPLACEMENT, approver.getId(), null,
                         source.getId(), reason, now);
+                replacement.publish(now);
                 childAssignments.add(replacement);
             } else if (source.getId().equals(standbyAssignmentId)) {
                 changes.saveAndFlush(new AssignmentChange(source.getId(), null, request.getId(),
@@ -418,7 +431,7 @@ public class ReplacementService {
                         "Designated Standby employee promoted to Primary; the Standby vacancy requires explicit manager resolution.",
                         child.getId(), now));
             } else {
-                childAssignments.add(source.draftRevisionCopy(childSlot.getId(), child.getId(),
+                childAssignments.add(source.revisionCopy(childSlot.getId(), child.getId(),
                         approver.getId(), now));
             }
         }
@@ -429,6 +442,8 @@ public class ReplacementService {
         assignments.saveAllAndFlush(childAssignments);
         changes.saveAndFlush(new AssignmentChange(original.getId(), replacement.getId(),
                 request.getId(), approver.getId(), reason, child.getId(), now));
+        child.publish(approver.getId(), now);
+        parent.supersede(now);
         StandbyVacancy vacancy = standbyVacancies.saveAndFlush(new StandbyVacancy(request.getId(),
                 standby.getId(), child.getId(), childSlotBySourceId.get(standby.getRosterSlotId()).getId(),
                 standby.getHolidayId(), employeeId, now));
@@ -540,13 +555,9 @@ public class ReplacementService {
             boolean adminExcluded = isAdminEmployee(employee.getId(), holidayDate);
             boolean eligible = withinEmployment && employee.isRotationEligibleOn(holidayDate)
                     && !adminExcluded
-                    && !employee.getId().equals(original.getEmployeeId())
-                    && !RecurringHolidayPolicy.isRecurringHoliday(holidayDate);
+                    && !employee.getId().equals(original.getEmployeeId());
             String exclusion = null;
-            if (RecurringHolidayPolicy.isRecurringHoliday(holidayDate)) {
-                eligible = false;
-                exclusion = "Recurring non-working holidays cannot receive ordinary replacements.";
-            } else if (adminExcluded) {
+            if (adminExcluded) {
                 eligible = false;
                 exclusion = "Administrators are excluded from Primary and Standby duty.";
             } else if (!withinEmployment || !employee.isRotationEligibleOn(holidayDate)) {

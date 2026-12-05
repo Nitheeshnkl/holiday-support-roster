@@ -1,5 +1,5 @@
 import { el, svgIcon } from '../utils/dom.js';
-import { hasAnyPermission, hasPermission, hasRole, hasScope } from '../state/session-store.js';
+import { canApproveReplacements, hasAnyPermission, hasPermission, hasRole, hasScope } from '../state/session-store.js';
 
 export function getNavigationSections(user) {
   if (!user) return [];
@@ -62,7 +62,30 @@ export function getNavigationSections(user) {
       tourKey: 'nav-holidays',
     });
   }
-  // Replacement requests and standby/activation are intentionally not exposed.
+  if (hasPermission('REPLACEMENT.REQUEST_OWN') && (hasRole('MEMBER') || hasRole('TEAM_LEAD'))) {
+    scheduling.push({
+      label: 'Request Replacement',
+      path: '/replacements/new',
+      matchPrefix: '/replacements/new',
+      icon: 'repeat',
+      tourKey: 'nav-request-replacement',
+    });
+    scheduling.push({
+      label: 'My Replacement Requests',
+      path: '/replacements',
+      matchPrefix: '/replacements',
+      icon: 'repeat',
+      tourKey: 'nav-my-replacements',
+    });
+  } else if (canApproveReplacements() || hasPermission('REPLACEMENT.APPROVE')) {
+    scheduling.push({
+      label: 'Replacement Requests',
+      path: '/replacements',
+      matchPrefix: '/replacements',
+      icon: 'repeat',
+      tourKey: 'nav-replacements',
+    });
+  }
 
   const operations = [];
   if (hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM') || hasScope('OWN'))) {
@@ -72,6 +95,15 @@ export function getNavigationSections(user) {
       matchPrefix: '/employees',
       icon: 'users',
       tourKey: 'nav-employees',
+    });
+  }
+  if (hasPermission('ORG.AUTHORITY.MANAGE') && hasScope('ORG')) {
+    operations.push({
+      label: 'Approval Grants',
+      path: '/authority/grants',
+      matchPrefix: '/authority/grants',
+      icon: 'shield',
+      tourKey: 'nav-authority-grants',
     });
   }
   if (hasPermission('DUTY.REPORT.READ') && (hasScope('ORG') || hasScope('TEAM'))

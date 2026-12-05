@@ -16,10 +16,12 @@ import com.holidayroster.organization.infrastructure.TeamMembershipRepository;
 import com.holidayroster.organization.infrastructure.UserAccountRepository;
 import com.holidayroster.notification.infrastructure.NotificationOutboxRepository;
 import com.holidayroster.roster.domain.Assignment;
+import com.holidayroster.roster.domain.AssignmentExplanation;
 import com.holidayroster.roster.domain.GenerationRun;
 import com.holidayroster.roster.domain.RosterPeriod;
 import com.holidayroster.roster.domain.RosterSlot;
 import com.holidayroster.roster.domain.RosterVersion;
+import com.holidayroster.roster.infrastructure.AssignmentExplanationRepository;
 import com.holidayroster.roster.infrastructure.AssignmentRepository;
 import com.holidayroster.roster.infrastructure.GenerationRunRepository;
 import com.holidayroster.roster.infrastructure.RosterPeriodRepository;
@@ -46,6 +48,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.HexFormat;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -78,6 +81,7 @@ public class RosterService {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final OrganizationBusinessDatePolicy businessDates;
+    private final AssignmentExplanationRepository assignmentExplanations;
 
     public RosterService(RosterPeriodRepository periods, RosterVersionRepository versions,
                          RosterSlotRepository slots, AssignmentRepository assignments,
@@ -88,6 +92,22 @@ public class RosterService {
                          NotificationOutboxRepository notificationOutbox,
                          JdbcTemplate jdbc, Clock clock,
                          OrganizationBusinessDatePolicy businessDates) {
+        this(periods, versions, slots, assignments, runs, holidays, employees, memberships,
+                availability, accounts, authorization, audit, notificationOutbox, jdbc, clock,
+                businessDates, null);
+    }
+
+    @Autowired
+    public RosterService(RosterPeriodRepository periods, RosterVersionRepository versions,
+                         RosterSlotRepository slots, AssignmentRepository assignments,
+                         GenerationRunRepository runs, HolidayRepository holidays,
+                         EmployeeRepository employees, TeamMembershipRepository memberships,
+                         AvailabilityRepository availability, UserAccountRepository accounts,
+                         OrganizationAuthorization authorization, AuditEventRepository audit,
+                         NotificationOutboxRepository notificationOutbox,
+                         JdbcTemplate jdbc, Clock clock,
+                         OrganizationBusinessDatePolicy businessDates,
+                         AssignmentExplanationRepository assignmentExplanations) {
         this.periods = periods;
         this.versions = versions;
         this.slots = slots;
@@ -104,6 +124,7 @@ public class RosterService {
         this.jdbc = jdbc;
         this.clock = clock;
         this.businessDates = businessDates;
+        this.assignmentExplanations = assignmentExplanations;
     }
 
     @Transactional(readOnly = true)
@@ -121,6 +142,13 @@ public class RosterService {
     @Transactional
     public RosterPeriod createPeriod(String code, String name, LocalDate start, LocalDate end,
                                      List<Long> holidayIds, boolean requireHolidays, Authentication actor) {
+        return createPeriod(code, name, start, end, holidayIds, null, requireHolidays, actor);
+    }
+
+    @Transactional
+    public RosterPeriod createPeriod(String code, String name, LocalDate start, LocalDate end,
+                                     List<Long> holidayIds, List<LocalDate> recurringHolidayDates,
+                                     boolean requireHolidays, Authentication actor) {
         requireOrganizationPermission(actor, "ROSTER.GENERATE");
         if (periods.existsByPeriodCodeIgnoreCase(code == null ? "" : code)) {
             throw new OrganizationService.OrganizationValidationException("A roster period with this code already exists.");
@@ -136,7 +164,49 @@ public class RosterService {
         } catch (IllegalArgumentException ex) {
             throw new OrganizationService.OrganizationValidationException(ex.getMessage());
         }
-        List<Holiday> toAssociate = resolveHolidaysForPeriod(period, holidayIds, requireHolidays);
+        List<Long> combinedHolidayIds = new ArrayList<>();
+        if (holidayIds != null) {
+            combinedHolidayIds.addAll(holidayIds);
+        }
+        if (recurringHolidayDates != null && !recurringHolidayDates.isEmpty()) {
+            for (LocalDate recurringDate : recurringHolidayDates.stream().distinct().sorted().toList()) {
+                if (recurringDate.isBefore(period.getStartDate()) || recurringDate.isAfter(period.getEndDate())) {
+                    throw new OrganizationService.OrganizationValidationException(
+                            "Recurring holiday date " + recurringDate + " is outside the roster period dates.");
+                }
+                if (!RecurringHolidayPolicy.isRecurringHoliday(recurringDate)) {
+                    throw new OrganizationService.OrganizationValidationException(
+                            "Date " + recurringDate + " does not match the recurring Sunday/2nd/4th Saturday policy.");
+                }
+                Holiday existing = holidays.findByHolidayDate(recurringDate).orElse(null);
+                if (existing != null) {
+                    if (existing.getStatus() != Holiday.Status.ACTIVE) {
+                        throw new OrganizationService.OrganizationValidationException(
+                                "Holiday on " + recurringDate + " already exists with status " + existing.getStatus() + ".");
+                    }
+                    combinedHolidayIds.add(existing.getId());
+                } else {
+                    String classification = RecurringHolidayPolicy.classification(recurringDate);
+                    Holiday createdHoliday = holidays.saveAndFlush(new Holiday(
+                            RecurringHolidayPolicy.displayName(recurringDate),
+                            "Confirmed from recurring weekend rule (" + classification + ") during period creation.",
+                            classification,
+                            recurringDate,
+                            1,
+                            1,
+                            null,
+                            null,
+                            Holiday.Status.ACTIVE,
+                            now));
+                    combinedHolidayIds.add(createdHoliday.getId());
+                }
+            }
+        }
+        List<Holiday> toAssociate = resolveHolidaysForPeriod(
+                period,
+                (holidayIds == null && (recurringHolidayDates == null || recurringHolidayDates.isEmpty()))
+                        ? null : combinedHolidayIds,
+                requireHolidays);
         savePeriodHolidayAssociations(period.getId(), toAssociate, now);
         appendAudit(actor, "ROSTER_PERIOD_CREATED", "ROSTER_PERIOD", period.getId(), null,
                 "periodCode=" + period.getPeriodCode() + ";holidayCount=" + toAssociate.size());
@@ -181,11 +251,59 @@ public class RosterService {
         }
 
         List<RosterVersion> published = new ArrayList<>();
+        Instant syncNow = clock.instant();
         for (RosterPeriod period : candidates) {
+            if (jdbc != null) {
+                jdbc.update("""
+                        insert ignore into roster_period_holiday (roster_period_id, holiday_id, created_at_utc)
+                        select ?, h.id, ?
+                        from holiday h
+                        where h.status = 'ACTIVE'
+                          and h.holiday_date between ? and ?
+                        """, period.getId(), LocalDateTime.ofInstant(syncNow, ZoneOffset.UTC),
+                        Date.valueOf(period.getStartDate()), Date.valueOf(period.getEndDate()));
+            }
             if (loadAssociatedActiveHolidays(period).isEmpty()) continue;
+            Map<Long, List<Long>> mergedManual = new LinkedHashMap<>();
+            if (manualAssignments != null) mergedManual.putAll(manualAssignments);
+            RosterVersion currentPublished = versions
+                    .findByRosterPeriodIdAndStatusOrderByVersionNumberDesc(period.getId(), RosterVersion.Status.PUBLISHED)
+                    .stream().findFirst().orElse(null);
+            if (currentPublished != null) {
+                Map<Long, RosterSlot> slotById = new HashMap<>();
+                slots.findByRosterVersionIdOrderByHolidayIdAscSlotTypeAscSlotNumberAsc(currentPublished.getId())
+                        .forEach(s -> slotById.put(s.getId(), s));
+                Map<Long, List<Long>> existingPrimary = new HashMap<>();
+                Map<Long, List<Long>> existingStandby = new HashMap<>();
+                for (Assignment a : assignments.findByRosterVersionIdOrderById(currentPublished.getId())) {
+                    if (a.getStatus() != Assignment.Status.PUBLISHED && a.getStatus() != Assignment.Status.CURRENT) continue;
+                    RosterSlot slot = slotById.get(a.getRosterSlotId());
+                    if (slot == null) continue;
+                    if (slot.getSlotType() == RosterSlot.Type.PRIMARY) {
+                        existingPrimary.computeIfAbsent(a.getHolidayId(), k -> new ArrayList<>()).add(a.getEmployeeId());
+                    } else {
+                        existingStandby.computeIfAbsent(a.getHolidayId(), k -> new ArrayList<>()).add(a.getEmployeeId());
+                    }
+                }
+                for (Holiday h : loadAssociatedActiveHolidays(period)) {
+                    if (mergedManual.containsKey(h.getId())) continue;
+                    List<Long> pList = existingPrimary.getOrDefault(h.getId(), List.of());
+                    List<Long> sList = existingStandby.getOrDefault(h.getId(), List.of());
+                    if (pList.size() >= h.getPrimaryCount() && sList.size() >= h.getStandbyCount()) {
+                        boolean allValid = pList.stream().allMatch(id -> employees.findById(id).map(e -> eligible(e, h.getHolidayDate()) && !isUnavailable(e.getId(), h.getHolidayDate())).orElse(false))
+                                && sList.stream().allMatch(id -> employees.findById(id).map(e -> eligible(e, h.getHolidayDate()) && !isUnavailable(e.getId(), h.getHolidayDate())).orElse(false));
+                        if (allValid) {
+                            List<Long> ordered = new ArrayList<>();
+                            ordered.addAll(pList.subList(0, h.getPrimaryCount()));
+                            ordered.addAll(sList.subList(0, h.getStandbyCount()));
+                            mergedManual.put(h.getId(), ordered);
+                        }
+                    }
+                }
+            }
             String key = "AUTO-" + java.util.UUID.randomUUID();
             GenerationResult result = generate(period.getId(), key, null, null, actor,
-                    manualAssignments, manualTeamIds);
+                    mergedManual, manualTeamIds);
             if (!result.unresolvedGaps().isEmpty()) continue;
             RosterVersion version = publish(result.rosterVersion().getId(),
                     "\"" + result.rosterVersion().getRowVersion() + "\"",
@@ -739,6 +857,8 @@ public class RosterService {
             }
         }
         assignments.saveAll(generated);
+        persistAssignmentExplanations(generated, work, solution, manualAssignments,
+                credits, lastDates, now);
 
         List<StaffingGap> gaps = new ArrayList<>();
         for (Holiday holiday : selectedHolidays) {
@@ -1277,10 +1397,6 @@ public class RosterService {
                 || !employee.isRotationEligibleOn(date)) {
             throw new OrganizationService.OrganizationValidationException("Assigned employee is not active and rotation-eligible on the holiday date.");
         }
-        if (RecurringHolidayPolicy.isRecurringHoliday(date)) {
-            throw new OrganizationService.OrganizationValidationException(
-                    "Sundays and second/fourth Saturdays are non-working days.");
-        }
         if (isAdminEmployee(employee.getId(), date)) {
             throw new OrganizationService.OrganizationValidationException("Administrators are excluded from Primary and Standby duty assignments.");
         }
@@ -1722,6 +1838,438 @@ public class RosterService {
         }
 
         private record Score(List<Long> fairness, long sameTeamPairs, List<Long> recency, String stableTieBreak) { }
+    }
+
+    @Transactional
+    public ReconciliationResult reconcileExistingHolidays(long periodId, Authentication actor) {
+        requireOrganizationPermission(actor, "ROSTER.GENERATE");
+        RosterPeriod period = periods.findByIdForUpdate(periodId)
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Roster period not found."));
+        if (period.getStatus() == RosterPeriod.Status.CLOSED) {
+            throw new OrganizationService.InvalidOrganizationState("Closed roster periods cannot be reconciled.");
+        }
+        Instant now = clock.instant();
+        int linksCreated = 0;
+        if (jdbc != null) {
+            linksCreated = jdbc.update("""
+                    insert ignore into roster_period_holiday (roster_period_id, holiday_id, created_at_utc)
+                    select ?, h.id, ?
+                    from holiday h
+                    where h.status = 'ACTIVE'
+                      and h.holiday_date between ? and ?
+                    """, period.getId(), LocalDateTime.ofInstant(now, ZoneOffset.UTC),
+                    Date.valueOf(period.getStartDate()), Date.valueOf(period.getEndDate()));
+        }
+        List<Holiday> activeHolidays = loadAssociatedActiveHolidays(period);
+        if (activeHolidays.isEmpty()) {
+            return new ReconciliationResult(period.getId(), 0, 0, 0, 0, 0, 0,
+                    null, null, "NO_ACTIVE_HOLIDAYS", linksCreated, 0, List.of());
+        }
+
+        RosterVersion currentPublished = versions
+                .findByRosterPeriodIdAndStatusOrderByVersionNumberDesc(periodId, RosterVersion.Status.PUBLISHED)
+                .stream().findFirst().orElse(null);
+
+        Map<Long, List<Long>> preservedAssignments = new LinkedHashMap<>();
+        int alreadyFullyAssigned = 0;
+        int preservedAssignmentsCount = 0;
+        int missingPrimaryBefore = 0;
+        int missingStandbyBefore = 0;
+
+        if (currentPublished != null) {
+            Map<Long, RosterSlot> slotById = new HashMap<>();
+            slots.findByRosterVersionIdOrderByHolidayIdAscSlotTypeAscSlotNumberAsc(currentPublished.getId())
+                    .forEach(s -> slotById.put(s.getId(), s));
+            Map<Long, List<Long>> existingPrimary = new HashMap<>();
+            Map<Long, List<Long>> existingStandby = new HashMap<>();
+            for (Assignment a : assignments.findByRosterVersionIdOrderById(currentPublished.getId())) {
+                if (a.getStatus() != Assignment.Status.PUBLISHED && a.getStatus() != Assignment.Status.CURRENT) continue;
+                RosterSlot slot = slotById.get(a.getRosterSlotId());
+                if (slot == null) continue;
+                Employee emp = employees.findById(a.getEmployeeId()).orElse(null);
+                Holiday h = activeHolidays.stream().filter(x -> x.getId().equals(a.getHolidayId())).findFirst().orElse(null);
+                if (emp == null || h == null || !eligible(emp, h.getHolidayDate()) || isUnavailable(emp.getId(), h.getHolidayDate())) {
+                    continue;
+                }
+                if (slot.getSlotType() == RosterSlot.Type.PRIMARY) {
+                    existingPrimary.computeIfAbsent(a.getHolidayId(), k -> new ArrayList<>()).add(a.getEmployeeId());
+                } else {
+                    existingStandby.computeIfAbsent(a.getHolidayId(), k -> new ArrayList<>()).add(a.getEmployeeId());
+                }
+            }
+            for (Holiday h : activeHolidays) {
+                List<Long> pList = existingPrimary.getOrDefault(h.getId(), List.of());
+                List<Long> sList = existingStandby.getOrDefault(h.getId(), List.of());
+                if (pList.size() >= h.getPrimaryCount() && sList.size() >= h.getStandbyCount()) {
+                    alreadyFullyAssigned++;
+                    List<Long> ordered = new ArrayList<>();
+                    ordered.addAll(pList.subList(0, h.getPrimaryCount()));
+                    ordered.addAll(sList.subList(0, h.getStandbyCount()));
+                    preservedAssignments.put(h.getId(), ordered);
+                    preservedAssignmentsCount += ordered.size();
+                } else {
+                    missingPrimaryBefore += Math.max(0, h.getPrimaryCount() - pList.size());
+                    missingStandbyBefore += Math.max(0, h.getStandbyCount() - sList.size());
+                }
+            }
+        } else {
+            for (Holiday h : activeHolidays) {
+                missingPrimaryBefore += h.getPrimaryCount();
+                missingStandbyBefore += h.getStandbyCount();
+            }
+        }
+
+        if (currentPublished != null && alreadyFullyAssigned == activeHolidays.size()) {
+            return new ReconciliationResult(period.getId(), activeHolidays.size(), alreadyFullyAssigned,
+                    0, 0, 0, 0, currentPublished.getId(), currentPublished.getVersionNumber(),
+                    "ALREADY_UP_TO_DATE", linksCreated, preservedAssignmentsCount, List.of());
+        }
+
+        GenerationResult genResult = generate(periodId, "REC-" + java.util.UUID.randomUUID(),
+                null, null, actor, preservedAssignments, Map.of());
+        if (!genResult.unresolvedGaps().isEmpty()) {
+            int remaining = genResult.unresolvedGaps().stream()
+                    .mapToInt(g -> Math.max(0, g.requiredPrimaryCount() - g.assignedPrimaryCount()))
+                    .sum();
+            List<String> skippedReasons = genResult.unresolvedGaps().stream()
+                    .map(g -> "Holiday #" + g.holidayId() + ": " + g.message())
+                    .distinct()
+                    .toList();
+            return new ReconciliationResult(period.getId(), activeHolidays.size(), alreadyFullyAssigned,
+                    0, 0, genResult.unresolvedGaps().size(), remaining,
+                    null, null, "INCOMPLETE_STAFFING_GAP", linksCreated, preservedAssignmentsCount, skippedReasons);
+        }
+        RosterVersion published = publish(genResult.rosterVersion().getId(),
+                "\"" + genResult.rosterVersion().getRowVersion() + "\"",
+                "PUB-" + java.util.UUID.randomUUID(), actor);
+        appendAudit(actor, "EXISTING_HOLIDAYS_RECONCILED", "ROSTER_PERIOD", period.getId(), null,
+                "holidaysProcessed=" + activeHolidays.size() + ";publishedVersion=" + published.getVersionNumber());
+        return new ReconciliationResult(period.getId(), activeHolidays.size(), alreadyFullyAssigned,
+                missingPrimaryBefore, missingStandbyBefore, 0, 0,
+                published.getId(), published.getVersionNumber(), "PUBLISHED",
+                linksCreated, preservedAssignmentsCount, List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public AssignmentExplanationView getAssignmentExplanation(long assignmentId, Authentication actor) {
+        requireRosterRead(actor);
+        Assignment assignment = assignments.findById(assignmentId)
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Assignment not found."));
+        RosterSlot slot = slots.findById(assignment.getRosterSlotId())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Roster slot not found."));
+        RosterVersion version = versions.findById(assignment.getRosterVersionId())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Roster version not found."));
+        Holiday holiday = holidays.findById(assignment.getHolidayId())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Holiday not found."));
+        Employee employee = employees.findById(assignment.getEmployeeId())
+                .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Employee not found."));
+        if (!canReadAssignment(actor, assignment.getEmployeeId(), holiday.getHolidayDate())) {
+            throw new AccessDeniedException("Assignment is outside your permitted scope.");
+        }
+        AssignmentExplanation stored = assignmentExplanations == null
+                ? null : assignmentExplanations.findByAssignmentId(assignmentId).orElse(null);
+        if (stored == null) {
+            return new AssignmentExplanationView(
+                    assignmentId,
+                    version.getId(),
+                    version.getVersionNumber(),
+                    holiday.getId(),
+                    holiday.getName(),
+                    holiday.getHolidayDate(),
+                    employee.getId(),
+                    employee.getDisplayName(),
+                    employee.getEmployeeCode(),
+                    slot.getSlotType().name(),
+                    assignment.getOrigin().name(),
+                    false,
+                    "Explanation unavailable for this historical assignment",
+                    null,
+                    null,
+                    0L,
+                    false,
+                    null,
+                    0,
+                    List.of(),
+                    List.of());
+        }
+        return new AssignmentExplanationView(
+                assignmentId,
+                stored.getRosterVersionId(),
+                version.getVersionNumber(),
+                stored.getHolidayId(),
+                holiday.getName(),
+                holiday.getHolidayDate(),
+                stored.getEmployeeId(),
+                employee.getDisplayName(),
+                employee.getEmployeeCode(),
+                stored.getSlotType(),
+                stored.getAssignmentOrigin(),
+                true,
+                null,
+                stored.getDecisionTimestampUtc(),
+                stored.getEligibilityResult(),
+                stored.getFairnessCreditsBefore(),
+                stored.isSameTeamPaired(),
+                stored.getDaysSinceLastPrimary(),
+                stored.getEligibleCandidateCount(),
+                parseJsonStringList(stored.getSelectionReasonsJson()),
+                parseCompetingCandidates(stored.getCompetingCandidatesJson()));
+    }
+
+    private void persistAssignmentExplanations(
+            List<Assignment> generated,
+            List<SlotWork> work,
+            Candidate[] solution,
+            Map<Long, List<Long>> manualAssignments,
+            Map<Long, Long> credits,
+            Map<Long, LocalDate> lastDates,
+            Instant now) {
+        if (assignmentExplanations == null || generated.isEmpty()) return;
+        Map<Long, Assignment> bySlotId = new HashMap<>();
+        for (Assignment a : generated) {
+            bySlotId.put(a.getRosterSlotId(), a);
+        }
+        Map<Long, Set<Long>> primaryTeamsByHoliday = new HashMap<>();
+        Map<Long, Set<Long>> assignedEmployeesByHoliday = new HashMap<>();
+        for (int i = 0; i < work.size(); i++) {
+            SlotWork sw = work.get(i);
+            Assignment a = bySlotId.get(sw.slot().getId());
+            if (a == null) continue;
+            assignedEmployeesByHoliday.computeIfAbsent(sw.holiday().getId(), ignored -> new HashSet<>())
+                    .add(a.getEmployeeId());
+            if (sw.slot().getSlotType() == RosterSlot.Type.PRIMARY && solution[i] != null && solution[i].teamId() != null) {
+                primaryTeamsByHoliday.computeIfAbsent(sw.holiday().getId(), ignored -> new HashSet<>())
+                        .add(solution[i].teamId());
+            }
+        }
+        List<AssignmentExplanation> records = new ArrayList<>();
+        for (int i = 0; i < work.size(); i++) {
+            SlotWork sw = work.get(i);
+            Assignment a = bySlotId.get(sw.slot().getId());
+            if (a == null) continue;
+            boolean isManual = a.getOrigin() == Assignment.Origin.MANUAL
+                    || (manualAssignments != null && manualAssignments.containsKey(sw.holiday().getId())
+                    && !manualAssignments.get(sw.holiday().getId()).isEmpty());
+            Candidate selected = solution[i];
+            Employee emp = selected != null && selected.employee().getId().equals(a.getEmployeeId())
+                    ? selected.employee()
+                    : employees.findById(a.getEmployeeId()).orElse(null);
+            if (emp == null) continue;
+            long creditsBefore = credits.getOrDefault(emp.getId(), 0L);
+            LocalDate lastPrimary = lastDates.get(emp.getId());
+            Long daysSinceLast = lastPrimary == null ? null : ChronoUnit.DAYS.between(lastPrimary, sw.holiday().getHolidayDate());
+            Long selectedTeamId = selected != null ? selected.teamId() : null;
+            boolean sameTeamPaired = sw.slot().getSlotType() == RosterSlot.Type.PRIMARY
+                    && selectedTeamId != null
+                    && primaryTeamsByHoliday.getOrDefault(sw.holiday().getId(), Set.of()).contains(selectedTeamId)
+                    && work.stream().filter(w -> w.holiday().getId().equals(sw.holiday().getId())
+                            && w.slot().getSlotType() == RosterSlot.Type.PRIMARY).count() > 1;
+            List<String> reasons = new ArrayList<>();
+            reasons.add("Employee is ACTIVE and not an excluded ADMIN account.");
+            reasons.add("Employee is rotation-eligible on " + sw.holiday().getHolidayDate() + ".");
+            reasons.add("Employee has no approved UNAVAILABLE conflict on " + sw.holiday().getHolidayDate() + ".");
+            reasons.add("Employee has no conflicting slot assignment on this holiday.");
+            reasons.add("Published PRIMARY credits prior to this run: " + creditsBefore + ".");
+            reasons.add(daysSinceLast == null
+                    ? "No prior published PRIMARY duty recorded (highest recency priority)."
+                    : "Days since last published PRIMARY duty: " + daysSinceLast + ".");
+            if (isManual) {
+                reasons.add("Selected via explicit manual or preserved assignment override.");
+            } else {
+                reasons.add("Selected by deterministic branch-and-bound optimization (maximizing coverage, minimizing max PRIMARY credits, favoring same-team pairing, maximizing days since last duty, then deterministic SHA-256 tie-break).");
+            }
+            List<CompetingCandidateNote> competing = new ArrayList<>();
+            Set<Long> usedOnHoliday = assignedEmployeesByHoliday.getOrDefault(sw.holiday().getId(), Set.of());
+            for (Candidate cand : sw.candidates()) {
+                if (cand.employee().getId().equals(emp.getId())) continue;
+                if (competing.size() >= 8) break;
+                String note;
+                if (isManual) {
+                    note = "Not selected because an explicit manual/preserved employee was chosen.";
+                } else if (usedOnHoliday.contains(cand.employee().getId())) {
+                    note = "Assigned to another slot on this same holiday (single-slot-per-holiday rule).";
+                } else if (cand.credits() > creditsBefore) {
+                    note = "Higher prior PRIMARY credits (" + cand.credits() + " vs " + creditsBefore + ").";
+                } else if (cand.credits() == creditsBefore) {
+                    note = "Equal prior PRIMARY credits (" + cand.credits() + "); ranked lower on global fairness, team pairing, recency, or deterministic tie-break.";
+                } else {
+                    note = "Ranked lower in global multi-holiday fairness/coverage optimization (credits: " + cand.credits() + ").";
+                }
+                competing.add(new CompetingCandidateNote(
+                        cand.employee().getId(),
+                        cand.employee().getDisplayName(),
+                        cand.employee().getEmployeeCode(),
+                        cand.credits(),
+                        note));
+            }
+            records.add(new AssignmentExplanation(
+                    a.getId(),
+                    a.getRosterVersionId(),
+                    a.getHolidayId(),
+                    a.getEmployeeId(),
+                    sw.slot().getSlotType().name(),
+                    a.getOrigin().name(),
+                    now,
+                    isManual ? "MANUAL_OVERRIDE" : "ELIGIBLE",
+                    creditsBefore,
+                    sameTeamPaired,
+                    daysSinceLast,
+                    sw.candidates().size(),
+                    toJsonStringList(reasons),
+                    toJsonCompeting(competing),
+                    now));
+        }
+        assignmentExplanations.saveAll(records);
+    }
+
+    private static String escapeJson(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r");
+    }
+
+    private static String toJsonStringList(List<String> items) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append('"').append(escapeJson(items.get(i))).append('"');
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    private static List<String> parseJsonStringList(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        List<String> result = new ArrayList<>();
+        String trimmed = json.trim();
+        if (trimmed.length() < 2) return List.of();
+        String inner = trimmed.substring(1, trimmed.length() - 1);
+        if (inner.isBlank()) return List.of();
+        boolean inQuote = false;
+        boolean escaped = false;
+        StringBuilder current = new StringBuilder();
+        for (int i = 0; i < inner.length(); i++) {
+            char c = inner.charAt(i);
+            if (escaped) {
+                current.append(c == 'n' ? '\n' : c == 'r' ? '\r' : c);
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                if (inQuote) {
+                    result.add(current.toString());
+                    current.setLength(0);
+                    inQuote = false;
+                } else {
+                    inQuote = true;
+                }
+            } else if (inQuote) {
+                current.append(c);
+            }
+        }
+        return result;
+    }
+
+    private static String toJsonCompeting(List<CompetingCandidateNote> items) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append(',');
+            CompetingCandidateNote c = items.get(i);
+            sb.append("{\"employeeId\":").append(c.employeeId())
+                    .append(",\"displayName\":\"").append(escapeJson(c.displayName())).append('"')
+                    .append(",\"employeeCode\":\"").append(escapeJson(c.employeeCode())).append('"')
+                    .append(",\"creditsBefore\":").append(c.creditsBefore())
+                    .append(",\"note\":\"").append(escapeJson(c.note())).append("\"}");
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    private static List<CompetingCandidateNote> parseCompetingCandidates(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        List<CompetingCandidateNote> out = new ArrayList<>();
+        int idx = 0;
+        while ((idx = json.indexOf("{\"employeeId\":", idx)) >= 0) {
+            int end = json.indexOf("}", idx);
+            if (end < 0) break;
+            String obj = json.substring(idx, end + 1);
+            Long empId = extractLong(obj, "\"employeeId\":");
+            String name = extractString(obj, "\"displayName\":\"");
+            String code = extractString(obj, "\"employeeCode\":\"");
+            Long credits = extractLong(obj, "\"creditsBefore\":");
+            String note = extractString(obj, "\"note\":\"");
+            out.add(new CompetingCandidateNote(
+                    empId == null ? 0L : empId,
+                    name == null ? "" : name,
+                    code == null ? "" : code,
+                    credits == null ? 0L : credits,
+                    note == null ? "" : note));
+            idx = end + 1;
+        }
+        return out;
+    }
+
+    private static Long extractLong(String obj, String key) {
+        int start = obj.indexOf(key);
+        if (start < 0) return null;
+        start += key.length();
+        int end = start;
+        while (end < obj.length() && (Character.isDigit(obj.charAt(end)) || obj.charAt(end) == '-')) end++;
+        try {
+            return Long.parseLong(obj.substring(start, end));
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private static String extractString(String obj, String key) {
+        int start = obj.indexOf(key);
+        if (start < 0) return null;
+        start += key.length();
+        StringBuilder sb = new StringBuilder();
+        boolean escaped = false;
+        for (int i = start; i < obj.length(); i++) {
+            char c = obj.charAt(i);
+            if (escaped) {
+                sb.append(c == 'n' ? '\n' : c == 'r' ? '\r' : c);
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                return sb.toString();
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    public record CompetingCandidateNote(Long employeeId, String displayName, String employeeCode,
+                                         long creditsBefore, String note) { }
+
+    public record AssignmentExplanationView(Long assignmentId, Long rosterVersionId, int rosterVersionNumber,
+                                            Long holidayId, String holidayName, LocalDate holidayDate,
+                                            Long employeeId, String employeeDisplayName, String employeeCode,
+                                            String slotType, String assignmentOrigin, boolean available,
+                                            String unavailableMessage, Instant decisionTimestampUtc,
+                                            String eligibilityResult, long fairnessCreditsBefore,
+                                            boolean sameTeamPaired, Long daysSinceLastPrimary,
+                                            int eligibleCandidateCount, List<String> selectionReasons,
+                                            List<CompetingCandidateNote> competingCandidates) { }
+
+    public record ReconciliationResult(Long periodId, int holidaysProcessed, int alreadyFullyAssigned,
+                                       int missingPrimaryFilled, int missingStandbyFilled, int holidaysSkipped,
+                                       int unassignedSlotsRemaining, Long publishedVersionId,
+                                       Integer publishedVersionNumber, String status,
+                                       int linksCreated, int preservedAssignmentsCount,
+                                       List<String> skippedReasons) {
+        public ReconciliationResult(Long periodId, int holidaysProcessed, int alreadyFullyAssigned,
+                                    int missingPrimaryFilled, int missingStandbyFilled, int holidaysSkipped,
+                                    int unassignedSlotsRemaining, Long publishedVersionId,
+                                    Integer publishedVersionNumber, String status) {
+            this(periodId, holidaysProcessed, alreadyFullyAssigned, missingPrimaryFilled, missingStandbyFilled,
+                    holidaysSkipped, unassignedSlotsRemaining, publishedVersionId, publishedVersionNumber, status,
+                    0, 0, List.of());
+        }
     }
 
     public record GenerationResult(Long generationRunId, RosterVersion rosterVersion, String feasibilitySummary,

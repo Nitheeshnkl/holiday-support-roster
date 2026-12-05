@@ -86,7 +86,7 @@ public class DutyHistoryService {
         if (dimension != Dimension.STANDBY_ACTIVATION) {
             where.append(" and ").append(dimension.assignmentPredicate);
             if (dimension == Dimension.FUTURE_PUBLISHED_PRIMARY) {
-                where.append(" and ").append(holidayDateColumn).append(" > ?");
+                where.append(" and ").append(holidayDateColumn).append(" >= ?");
                 parameters.add(businessDates.today());
             }
         } else {
@@ -142,6 +142,14 @@ public class DutyHistoryService {
         pagedParameters.add((long) page * pageSize);
         List<Map<String, Object>> results = jdbc.queryForList(fromSql + orderBy + " limit ? offset ?",
                 pagedParameters.toArray());
+        for (Map<String, Object> row : results) {
+            Object hd = row.get("holidayDate");
+            if (hd instanceof java.sql.Date sqlDate) {
+                row.put("holidayDate", sqlDate.toLocalDate());
+            } else if (hd instanceof java.time.LocalDateTime ldt) {
+                row.put("holidayDate", ldt.toLocalDate());
+            }
+        }
         Long total = jdbc.queryForObject(countSql, Long.class, parameters.toArray());
         return new DutyHistoryPage(dimension.name(), results,
                 new PageMeta(page, pageSize, total == null ? 0 : total,
@@ -157,7 +165,9 @@ public class DutyHistoryService {
 
     public enum Dimension {
         EFFECTIVE_PUBLISHED_PRIMARY_CREDIT("v.version_status='PUBLISHED' and s.slot_type='PRIMARY'"),
-        FUTURE_PUBLISHED_PRIMARY("v.version_status='PUBLISHED' and s.slot_type='PRIMARY'"),
+        FUTURE_PUBLISHED_PRIMARY("v.version_status='PUBLISHED' and a.assignment_status='PUBLISHED' and s.slot_type='PRIMARY' " +
+                "and not exists (select 1 from replacement_request rr where rr.original_assignment_id=a.id " +
+                "and rr.request_status in ('SUBMITTED','AWAITING_MANAGER_DECISION','UNRESOLVED_STAFFING_GAP'))"),
         STANDBY_ASSIGNMENT("v.version_status='PUBLISHED' and s.slot_type='STANDBY'"),
         STANDBY_ACTIVATION(""),
         DRAFT_ASSIGNMENT("v.version_status in ('DRAFT','REVIEWED')"),

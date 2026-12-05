@@ -1,4 +1,4 @@
-import { el, clear, appendChildren } from '../../utils/dom.js';
+import { el, clear, appendChildren, safeAppend } from '../../utils/dom.js';
 import { formatIsoDate } from '../../utils/date.js';
 import { bindFormValidation, applyServerFieldErrors, clearServerFieldErrors, validateDateRange } from '../../utils/validation.js';
 import { generateIdempotencyKey } from '../../utils/format.js';
@@ -7,7 +7,7 @@ import { createAlert, createEmptyState, createSkeleton, showToast } from '../../
 import { createDataTable } from '../../components/data-table.js';
 import { createPagination } from '../../components/pagination.js';
 import { createStatusBadge } from '../../components/status-badge.js';
-import { confirmDialog } from '../../components/dialog.js';
+import { confirmDialog, openModal } from '../../components/dialog.js';
 import { hasAnyPermission, hasPermission } from '../../state/session-store.js';
 import { resolveIfMatch } from '../../api/client.js';
 import * as rosterApi from '../../api/roster.js';
@@ -79,18 +79,31 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
       const e = endInput.value;
       clear(holidaySelectionHost);
       if (!s || !e || e < s) return;
-      holidaySelectionHost.appendChild(el('p', { className: 'muted' }, 'Checking active holidays in date range…'));
+      holidaySelectionHost.appendChild(el('p', { className: 'muted' }, 'Checking configured holidays and recurring weekends in date range…'));
       try {
-        const res = await holidaysApi.listHolidays({ fromDate: s, toDate: e, page: 0, pageSize: 100, signal });
+        const [res, recurringRes] = await Promise.all([
+          holidaysApi.listHolidays({ fromDate: s, toDate: e, page: 0, pageSize: 100, signal }),
+          holidaysApi.listRecurringHolidays({ fromDate: s, toDate: e, signal }).catch(() => ({ items: [] })),
+        ]);
         if (signal?.aborted) return;
         clear(holidaySelectionHost);
         const active = (res?.items || []).filter((h) => (h.status || 'ACTIVE') === 'ACTIVE');
         const inactive = (res?.items || []).filter((h) => (h.status || 'ACTIVE') !== 'ACTIVE');
-        if (!active.length) {
+        const configuredDates = new Set((res?.items || []).map((h) => h.holidayDate));
+        const recurringLabel = (classification) => {
+          if (classification === 'SUNDAY_RECURRING') return 'Sunday';
+          if (classification === 'SECOND_SATURDAY_RECURRING') return 'Second Saturday';
+          if (classification === 'FOURTH_SATURDAY_RECURRING') return 'Fourth Saturday';
+          return 'Recurring weekend';
+        };
+        const recurringOnly = (recurringRes?.items || []).filter(
+          (r) => r?.holidayDate && !configuredDates.has(r.holidayDate)
+        );
+        if (!active.length && !recurringOnly.length) {
           holidaySelectionHost.appendChild(
             createAlert({
               variant: 'warning',
-              title: 'No active holidays in this date range',
+              title: 'No active holidays or recurring weekends in this date range',
               message: 'Add or import active holidays for these dates before creating the roster period.',
               actionLabel: 'Configure holiday',
               onAction: () => navigate('/holidays/new'),
@@ -98,24 +111,68 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
           );
           return;
         }
-        holidaySelectionHost.append(
-          el('h3', {}, `Confirm holidays for this period (${active.length} active)`),
+        const rows = [
+          ...active.map((h) => ({
+            kind: 'CONFIGURED',
+            sortDate: h.holidayDate || '',
+            id: h.id,
+            date: h.holidayDate,
+            holidayType: h.name || h.category || 'Configured holiday',
+            source: 'Configured holiday',
+            assignmentStatus:
+              Array.isArray(h.assignedEmployeeNames) && h.assignedEmployeeNames.length
+                ? `Assigned (${h.assignedEmployeeNames.filter(Boolean).join(', ')})`
+                : `Pending (Primary ${h.primaryCount ?? 1}, Standby ${h.standbyCount ?? 1})`,
+          })),
+          ...recurringOnly.map((r) => ({
+            kind: 'RECURRING',
+            sortDate: r.holidayDate || '',
+            id: null,
+            date: r.holidayDate,
+            holidayType: recurringLabel(r.classification),
+            source: 'Recurring rule',
+            assignmentStatus: 'Pending (Primary 1, Standby 1)',
+          })),
+        ].sort((a, b) => String(a.sortDate).localeCompare(String(b.sortDate)));
+
+        safeAppend(
+          holidaySelectionHost,
+          el('h3', {}, `Confirm holidays for this period (${rows.length} total)`),
           el(
-            'div',
-            { className: 'stack-sm' },
-            active.map((h) =>
-              el(
-                'label',
-                { className: 'checkbox-row' },
-                el('input', { type: 'checkbox', name: 'holidayIds', value: String(h.id), checked: true }),
-                el(
-                  'span',
-                  {},
-                  `${h.name} · ${formatIsoDate(h.holidayDate)} (Primary: ${h.primaryCount}, Standby: ${h.standbyCount})`
-                )
-              )
-            )
+            'p',
+            { className: 'muted' },
+            `Source summary: ${active.length} configured holiday(s), ${recurringOnly.length} recurring rule date(s) (Sundays, 2nd & 4th Saturdays; overlapping dates deduplicated).`
           ),
+          createDataTable({
+            caption: 'Holidays and recurring weekends in period',
+            columns: [
+              {
+                key: 'include',
+                label: 'Include',
+                render: (row) =>
+                  row.kind === 'CONFIGURED'
+                    ? el('input', {
+                        type: 'checkbox',
+                        name: 'holidayIds',
+                        value: String(row.id),
+                        checked: true,
+                        'aria-label': `Include ${row.holidayType} on ${row.date}`,
+                      })
+                    : el('input', {
+                        type: 'checkbox',
+                        name: 'recurringHolidayDates',
+                        value: String(row.date),
+                        checked: true,
+                        'aria-label': `Include ${row.holidayType} on ${row.date}`,
+                      }),
+              },
+              { key: 'date', label: 'Date', isRowHeader: true, render: (row) => formatIsoDate(row.date) || 'Date not set' },
+              { key: 'holidayType', label: 'Holiday type', render: (row) => row.holidayType || 'Not specified' },
+              { key: 'source', label: 'Source', render: (row) => row.source || 'Unknown' },
+              { key: 'assignmentStatus', label: 'Assignment status', render: (row) => row.assignmentStatus || 'Pending' },
+            ],
+            rows,
+          }),
           inactive.length
             ? el('p', { className: 'muted' }, `${inactive.length} inactive/cancelled holiday(s) in this range are excluded.`)
             : null
@@ -144,12 +201,13 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
         clearServerFieldErrors(form);
         clear(errBox);
         const selectedHolidayIds = fd.getAll('holidayIds').map((v) => Number(v)).filter((n) => Number.isFinite(n));
-        if (!selectedHolidayIds.length) {
+        const selectedRecurringDates = fd.getAll('recurringHolidayDates').map((v) => String(v).trim()).filter(Boolean);
+        if (!selectedHolidayIds.length && !selectedRecurringDates.length) {
           errBox.appendChild(
             createAlert({
               variant: 'warning',
               title: 'No active holidays selected',
-              message: 'Select at least one active holiday within this date range (or create holidays first).',
+              message: 'Select at least one configured holiday or recurring weekend date within this date range.',
             })
           );
           return;
@@ -162,8 +220,15 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
             startDate: String(fd.get('startDate')),
             endDate: String(fd.get('endDate')),
             holidayIds: selectedHolidayIds,
+            recurringHolidayDates: selectedRecurringDates,
           });
-          showToast('Roster period created.', { variant: 'success' });
+          const rec = await rosterApi.reconcileRosterPeriod(created.id).catch(() => null);
+          showToast(
+            rec?.publishedVersionNumber != null
+              ? `Roster period created and reconciled (v${rec.publishedVersionNumber} published).`
+              : 'Roster period created.',
+            { variant: 'success' }
+          );
           navigate(`/roster/${created.id}`);
         } catch (err) {
           applyServerFieldErrors(form, err.fieldErrors);
@@ -241,6 +306,72 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
                     },
                     'Open roster'
                   ),
+                  canCreatePeriod && p.status !== 'CLOSED'
+                    ? el(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'btn btn-primary btn-sm',
+                          onClick: async (e) => {
+                            const btn = e.currentTarget;
+                            const confirmed = await confirmDialog({
+                              title: `Reconcile existing holidays for ${p.periodName || p.periodCode}?`,
+                              message:
+                                'Reconcile Existing Holidays checks holidays within this eligible roster period, identifies missing holiday-period links and unfilled assignment slots, and processes eligible dates using the existing assignment engine. Valid existing assignments are preserved, and if all slots are filled, a new roster version is published.',
+                              confirmLabel: 'Run reconciliation',
+                              focusCancel: false,
+                            });
+                            if (!confirmed) return;
+                            btn.disabled = true;
+                            try {
+                              const rec = await rosterApi.reconcileRosterPeriod(p.id);
+                              showToast(
+                                `Reconciled ${rec.holidaysProcessed} holiday(s): ${rec.alreadyFullyAssigned} already assigned, ${rec.missingPrimaryFilled} Primary + ${rec.missingStandbyFilled} Standby filled (${rec.status}).`,
+                                { variant: rec.status === 'INCOMPLETE_STAFFING_GAP' ? 'warning' : 'success' }
+                              );
+                              const generatedTotal = (rec.missingPrimaryFilled ?? 0) + (rec.missingStandbyFilled ?? 0);
+                              const summaryNode = el(
+                                'div',
+                                { className: 'stack' },
+                                el(
+                                  'dl',
+                                  { className: 'kv-grid' },
+                                  el('div', { className: 'kv-item' }, el('dt', {}, 'Status'), el('dd', {}, rec.status || 'UNKNOWN')),
+                                  el('div', { className: 'kv-item' }, el('dt', {}, 'Holidays examined'), el('dd', {}, String(rec.holidaysProcessed ?? 0))),
+                                  el('div', { className: 'kv-item' }, el('dt', {}, 'Holiday-period links created'), el('dd', {}, String(rec.linksCreated ?? 0))),
+                                  el('div', { className: 'kv-item' }, el('dt', {}, 'Already fully assigned'), el('dd', {}, String(rec.alreadyFullyAssigned ?? 0))),
+                                  el('div', { className: 'kv-item' }, el('dt', {}, 'Assignments preserved'), el('dd', {}, String(rec.preservedAssignmentsCount ?? 0))),
+                                  el('div', { className: 'kv-item' }, el('dt', {}, 'Assignments generated'), el('dd', {}, `${generatedTotal} (${rec.missingPrimaryFilled ?? 0} Primary, ${rec.missingStandbyFilled ?? 0} Standby)`)),
+                                  el('div', { className: 'kv-item' }, el('dt', {}, 'Holidays skipped'), el('dd', {}, String(rec.holidaysSkipped ?? 0))),
+                                  el('div', { className: 'kv-item' }, el('dt', {}, 'Remaining unassigned slots'), el('dd', {}, String(rec.unassignedSlotsRemaining ?? 0))),
+                                  el(
+                                    'div',
+                                    { className: 'kv-item' },
+                                    el('dt', {}, 'Published version'),
+                                    el('dd', {}, rec.publishedVersionNumber != null ? `v${rec.publishedVersionNumber}` : 'Not published (staffing gaps or unchanged)')
+                                  )
+                                ),
+                                Array.isArray(rec.skippedReasons) && rec.skippedReasons.length
+                                  ? el(
+                                      'div',
+                                      { className: 'stack-sm' },
+                                      el('strong', {}, 'Skipped / gap reasons'),
+                                      el('ul', {}, rec.skippedReasons.map((reason) => el('li', {}, reason)))
+                                    )
+                                  : null
+                              );
+                              openModal({ title: 'Reconciliation Summary', bodyNode: summaryNode });
+                              await load();
+                            } catch (err) {
+                              showToast(err.message || 'Reconciliation failed.', { variant: 'error' });
+                            } finally {
+                              btn.disabled = false;
+                            }
+                          },
+                        },
+                        'Reconcile Existing Holidays'
+                      )
+                    : null
                 ),
             },
           ],
@@ -346,6 +477,34 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
       });
 
       const headerActions = el('div', { className: 'page-header__actions' });
+      if (hasPermission('ROSTER.GENERATE') && period?.status !== 'CLOSED') {
+        headerActions.appendChild(
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-primary',
+              onClick: async (e) => {
+                const btn = e.currentTarget;
+                btn.disabled = true;
+                try {
+                  const rec = await rosterApi.reconcileRosterPeriod(periodId);
+                  showToast(
+                    `Reconciled ${rec.holidaysProcessed} holiday(s): ${rec.alreadyFullyAssigned} kept, ${rec.missingPrimaryFilled} Primary + ${rec.missingStandbyFilled} Standby filled${rec.publishedVersionNumber ? ` (v${rec.publishedVersionNumber} published)` : ''}.`,
+                    { variant: rec.status === 'INCOMPLETE_STAFFING_GAP' ? 'warning' : 'success' }
+                  );
+                  await load();
+                } catch (err) {
+                  showToast(err.message || 'Reconciliation failed.', { variant: 'error' });
+                } finally {
+                  btn.disabled = false;
+                }
+              },
+            },
+            'Reconcile Existing Holidays'
+          )
+        );
+      }
 
       host.append(
         el(
@@ -479,6 +638,68 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
                 render: (slot) => {
                   const assignment = slot.assignmentId != null ? assignById.get(slot.assignmentId) : null;
                   const actions = [];
+                  if (assignment) {
+                    actions.push(
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'btn btn-ghost btn-sm',
+                          onClick: async (e) => {
+                            const btn = e.currentTarget;
+                            btn.disabled = true;
+                            try {
+                              const exp = await rosterApi.getAssignmentExplanation(assignment.id, { signal });
+                              const body = exp.available
+                                ? el(
+                                    'div',
+                                    { className: 'stack' },
+                                    el(
+                                      'dl',
+                                      { className: 'kv-grid' },
+                                      el('div', { className: 'kv-item' }, el('dt', {}, 'Holiday'), el('dd', {}, `${exp.holidayName} (${formatIsoDate(exp.holidayDate)})`)),
+                                      el('div', { className: 'kv-item' }, el('dt', {}, 'Selected employee'), el('dd', {}, `${exp.employeeDisplayName} (${exp.employeeCode})`)),
+                                      el('div', { className: 'kv-item' }, el('dt', {}, 'Assignment type'), el('dd', {}, `${exp.slotType} · ${exp.assignmentOrigin}`)),
+                                      el('div', { className: 'kv-item' }, el('dt', {}, 'Roster version'), el('dd', {}, `v${exp.rosterVersionNumber}`)),
+                                      el('div', { className: 'kv-item' }, el('dt', {}, 'Eligibility'), el('dd', {}, exp.eligibilityResult || 'ELIGIBLE')),
+                                      el('div', { className: 'kv-item' }, el('dt', {}, 'Prior PRIMARY credits'), el('dd', {}, String(exp.fairnessCreditsBefore ?? 0))),
+                                      el('div', { className: 'kv-item' }, el('dt', {}, 'Eligible candidate pool'), el('dd', {}, String(exp.eligibleCandidateCount ?? 0))),
+                                      el('div', { className: 'kv-item' }, el('dt', {}, 'Days since last PRIMARY'), el('dd', {}, exp.daysSinceLastPrimary != null ? String(exp.daysSinceLastPrimary) : 'No prior duty'))
+                                    ),
+                                    el('h3', {}, 'Why was this employee selected?'),
+                                    el('ul', {}, (exp.selectionReasons || []).map((r) => el('li', {}, r))),
+                                    Array.isArray(exp.competingCandidates) && exp.competingCandidates.length
+                                      ? el(
+                                          'div',
+                                          { className: 'stack-sm' },
+                                          el('h3', {}, 'Competing eligible candidates'),
+                                          el(
+                                            'ul',
+                                            {},
+                                            exp.competingCandidates.map((c) =>
+                                              el('li', {}, `${c.displayName} (${c.employeeCode}) — ${c.note}`)
+                                            )
+                                          )
+                                        )
+                                      : null
+                                  )
+                                : createAlert({
+                                    variant: 'info',
+                                    title: 'Historical assignment',
+                                    message: exp.unavailableMessage || 'Explanation unavailable for this historical assignment',
+                                  });
+                              openModal({ title: 'Why assigned?', bodyNode: body });
+                            } catch (err) {
+                              showToast(err.message || 'Unable to load assignment explanation.', { variant: 'error' });
+                            } finally {
+                              btn.disabled = false;
+                            }
+                          },
+                        },
+                        'Why assigned?'
+                      )
+                    );
+                  }
                   if (
                     isPublished &&
                     assignment &&

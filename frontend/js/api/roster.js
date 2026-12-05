@@ -15,6 +15,12 @@ export function createRosterPeriod(input) {
   });
 }
 
+export function reconcileRosterPeriod(periodId) {
+  return apiRequest(`/roster-periods/${encodeURIComponent(periodId)}/reconcile`, {
+    method: 'POST',
+  });
+}
+
 export function getRosterPeriod(periodId, { signal } = {}) {
   return apiRequest(`/roster-periods/${encodeURIComponent(periodId)}`, {
     method: 'GET',
@@ -114,6 +120,13 @@ export function resolveStandbyVacancy(vacancyId, input, ifMatch) {
     method: 'POST',
     body: input,
     ifMatch: requireIfMatch(ifMatch),
+  });
+}
+
+export function getAssignmentExplanation(assignmentId, { signal } = {}) {
+  return apiRequest(`/assignments/${encodeURIComponent(assignmentId)}/explanation`, {
+    method: 'GET',
+    signal,
   });
 }
 

@@ -80,9 +80,9 @@ export async function renderAvailabilityPage({ container, navigate, signal }) {
     ),
     createAlert({
       variant: 'info',
-      title: 'Immediate effect on future planning (FDR-05)',
+      title: 'Availability approval lifecycle',
       message:
-        'Availability submissions take effect immediately for future roster generation and draft validation without an approval queue. They never change an existing published assignment; if you already hold a published assignment, submit an assignment-specific replacement request instead.',
+        'New availability and unavailability declarations start in Pending status and take effect in future roster generation and replacement eligibility once approved by an authorized reviewer. They never alter an existing published assignment; to change a published duty, submit a replacement request instead.',
     }),
     formHost,
     el('search', {}, filterForm),

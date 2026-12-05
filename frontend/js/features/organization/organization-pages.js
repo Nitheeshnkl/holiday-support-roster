@@ -132,8 +132,28 @@ export async function renderEmployeeListPage({ container, navigate, signal }) {
             { key: 'lastName', label: 'Last name' },
             { key: 'email', label: 'Email' },
             { key: 'roleCode', label: 'Role' },
+            {
+              key: 'rotationEligible',
+              label: 'Rotation eligible',
+              render: (r) => (r.rotationEligible ? 'Yes' : 'No'),
+            },
+            {
+              key: 'manualAssignmentEligible',
+              label: 'Manual / Auto eligible',
+              render: (r) =>
+                r.manualAssignmentEligible && r.autoAssignmentEligible
+                  ? 'Manual & Auto'
+                  : 'Excluded',
+            },
             { key: 'validationStatus', label: 'Validation' },
-            { key: 'message', label: 'Details' },
+            {
+              key: 'message',
+              label: 'Details & Eligibility',
+              render: (r) =>
+                r.eligibilityReason
+                  ? `${r.message || ''} (${r.eligibilityReason})`
+                  : (r.message || '—'),
+            },
           ],
           rows: bulkPreview.rows || [],
         }));
@@ -163,7 +183,7 @@ export async function renderEmployeeListPage({ container, navigate, signal }) {
 
     bulkPanel.append(
       el('h2', {}, 'Bulk import employees (CSV)'),
-      el('p', { className: 'muted' }, 'Preview validates rows without changing employee records. Confirmation creates PENDING accounts but does not send invitations.'),
+      el('p', { className: 'muted' }, 'Template includes rotation_eligible, rotation_start_date, rotation_end_date, team_membership_start_date, and team_membership_end_date. Preview validates rows and assignment eligibility without changing records.'),
       el('div', { className: 'cluster' },
         el('a', { href: '/api/v2/employees/import-template', download: 'employee_import_template.csv', className: 'btn btn-secondary btn-sm' }, 'Download CSV template'),
         fileInput,

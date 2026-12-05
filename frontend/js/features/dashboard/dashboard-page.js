@@ -2,7 +2,7 @@ import { el, clear } from '../../utils/dom.js';
 import { formatIsoDate, formatDateTimeUtc } from '../../utils/date.js';
 import { createAlert, createSkeleton } from '../../components/alert.js';
 import { createStatusBadge } from '../../components/status-badge.js';
-import { hasAnyPermission, hasPermission, hasScope, getSnapshot } from '../../state/session-store.js';
+import { hasAnyPermission, hasPermission, hasRole, hasScope, getSnapshot } from '../../state/session-store.js';
 import { createOnboardingBanner, openOnboardingModal } from '../onboarding/onboarding-panel.js';
 import * as rosterApi from '../../api/roster.js';
 import * as replacementsApi from '../../api/replacements.js';
@@ -82,7 +82,7 @@ export async function renderDashboardPage({ container, session, navigate, signal
     );
   }
 
-  if (hasPermission('ROSTER.READ')) {
+  if (hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER'))) {
     tasks.push(
       rosterApi
         .listRosterPeriods({ page: 0, pageSize: 5, signal })
@@ -168,7 +168,7 @@ export async function renderDashboardPage({ container, session, navigate, signal
                 {},
                 `${formatIsoDate(h.holidayDate)} — `,
                 el('strong', {}, h.name),
-                ` — Assigned: ${(h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'Not yet assigned'} `,
+                ` — Assigned: ${(h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'UNSCHEDULED (outside active roster period or pending reconciliation)'} `,
                 createStatusBadge(h.status)
               )
             )
@@ -319,8 +319,8 @@ export async function renderDashboardPage({ container, session, navigate, signal
               el(
                 'li',
                 {},
-                el('strong', {}, n.title),
-                `: ${n.message} `,
+                el('strong', {}, String(n.title || 'Notification').trim()),
+                `: ${String(n.message || '').trim()} `,
                 el('span', { className: 'muted' }, `(${formatDateTimeUtc(n.createdAtUtc)})`),
                 !n.readAtUtc ? el('span', { className: 'badge badge--info' }, 'Unread') : null
               )
@@ -341,13 +341,13 @@ export async function renderDashboardPage({ container, session, navigate, signal
           el(
             'a',
             {
-              href: '/duty-history',
+              href: hasRole('ADMIN') || hasRole('MANAGER') ? '/duty-history' : '/my-assignments',
               onClick: (e) => {
                 e.preventDefault();
-                navigate('/duty-history');
+                navigate(hasRole('ADMIN') || hasRole('MANAGER') ? '/duty-history' : '/my-assignments');
               },
             },
-            'Inspect all 7 dimensions'
+            hasRole('ADMIN') || hasRole('MANAGER') ? 'Inspect all 7 dimensions' : 'My assignments'
           )
         )
       );

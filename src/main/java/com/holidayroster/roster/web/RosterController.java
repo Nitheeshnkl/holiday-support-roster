@@ -41,9 +41,10 @@ public class RosterController {
     @PostMapping({"/api/v1/roster-periods", "/api/v2/roster-periods"})
     @ResponseStatus(HttpStatus.CREATED)
     public PeriodView createPeriod(@Valid @RequestBody RosterPeriodInput input, Authentication authentication) {
-        boolean requireHolidays = input.holidayIds() != null;
+        boolean requireHolidays = input.holidayIds() != null || input.recurringHolidayDates() != null;
         return PeriodView.from(service.createPeriod(input.periodCode(), input.periodName(),
-                input.startDate(), input.endDate(), input.holidayIds(), requireHolidays, authentication));
+                input.startDate(), input.endDate(), input.holidayIds(), input.recurringHolidayDates(),
+                requireHolidays, authentication));
     }
 
     @GetMapping({"/api/v1/roster-periods/{periodId}", "/api/v2/roster-periods/{periodId}"})
@@ -60,6 +61,13 @@ public class RosterController {
             Authentication authentication) {
         return service.updatePeriodHolidays(periodId, input.holidayIds(), authentication).stream()
                 .map(PeriodHolidayView::from).toList();
+    }
+
+    @PostMapping({"/api/v1/roster-periods/{periodId}/reconcile", "/api/v2/roster-periods/{periodId}/reconcile"})
+    public RosterService.ReconciliationResult reconcile(
+            @PathVariable long periodId,
+            Authentication authentication) {
+        return service.reconcileExistingHolidays(periodId, authentication);
     }
 
     @PostMapping({"/api/v1/roster-periods/{periodId}/generate", "/api/v2/roster-periods/{periodId}/generate"})
@@ -176,6 +184,13 @@ public class RosterController {
                 .body(VersionView.from(version));
     }
 
+    @GetMapping({"/api/v1/assignments/{assignmentId}/explanation", "/api/v2/assignments/{assignmentId}/explanation"})
+    public RosterService.AssignmentExplanationView getAssignmentExplanation(
+            @PathVariable long assignmentId,
+            Authentication authentication) {
+        return service.getAssignmentExplanation(assignmentId, authentication);
+    }
+
     public record RosterRevisionInput(@NotBlank @Size(min = 1, max = 1000) String reason,
                                       @NotNull List<RevisionChangeInput> changes) { }
     public record RevisionChangeInput(@NotNull Long holidayId,
@@ -187,12 +202,19 @@ public class RosterController {
     public record RosterPeriodInput(@NotBlank @Size(max = 40) String periodCode,
                                     @NotBlank @Size(max = 120) String periodName,
                                     @NotNull LocalDate startDate, @NotNull LocalDate endDate,
-                                    List<Long> holidayIds) { }
+                                    List<Long> holidayIds,
+                                    List<LocalDate> recurringHolidayDates) {
+        public RosterPeriodInput(String periodCode, String periodName, LocalDate startDate,
+                                 LocalDate endDate, List<Long> holidayIds) {
+            this(periodCode, periodName, startDate, endDate, holidayIds, null);
+        }
+    }
     public record PeriodHolidaysInput(@NotNull List<Long> holidayIds) { }
-    public record PeriodHolidayView(Long id, String name, LocalDate holidayDate, int primaryCount, int standbyCount, String status) {
+    public record PeriodHolidayView(Long id, String name, LocalDate holidayDate, int primaryCount,
+                                    int standbyCount, String status, String category) {
         static PeriodHolidayView from(com.holidayroster.calendar.domain.Holiday h) {
             return new PeriodHolidayView(h.getId(), h.getName(), h.getHolidayDate(),
-                    h.getPrimaryCount(), h.getStandbyCount(), h.getStatus().name());
+                    h.getPrimaryCount(), h.getStandbyCount(), h.getStatus().name(), h.getCategory());
         }
     }
     public record PeriodDetailView(PeriodView period, List<PeriodHolidayView> holidays) { }

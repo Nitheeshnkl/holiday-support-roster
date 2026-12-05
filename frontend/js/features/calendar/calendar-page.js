@@ -1,13 +1,14 @@
-import { el, clear, svgIcon } from '../../utils/dom.js';
-import { formatIsoDate, formatDateTimeUtc } from '../../utils/date.js';
+import { el, clear, svgIcon, safeAppend } from '../../utils/dom.js';
+import { formatIsoDate, formatDateTimeUtc, getTodayIsoInZone } from '../../utils/date.js';
 import { createAlert, createEmptyState, createSkeleton } from '../../components/alert.js';
 import { createStatusBadge } from '../../components/status-badge.js';
 import { createTabs } from '../../components/tabs.js';
-import { hasAnyPermission, hasPermission, hasScope } from '../../state/session-store.js';
+import { hasAnyPermission, hasPermission, hasRole, hasScope } from '../../state/session-store.js';
 import * as rosterApi from '../../api/roster.js';
 import * as holidaysApi from '../../api/holidays.js';
 import * as availabilityApi from '../../api/availability.js';
 import * as employeesApi from '../../api/employees.js';
+import * as historyApi from '../../api/history.js';
 import { isAbortError } from '../../api/errors.js';
 import { formatEnumLabel } from '../../utils/format.js';
 
@@ -65,7 +66,8 @@ function formatShortDay(isoDate) {
 }
 
 export async function renderCalendarPage({ container, query, session, navigate, signal }) {
-  const canReadRoster = hasPermission('ROSTER.READ');
+  const canReadRoster = hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER'));
+  const canReadDutyHistory = hasPermission('DUTY.REPORT.READ');
   const canReadHolidays = hasPermission('CALENDAR.READ');
   const canReadAvailability = hasAnyPermission([
     'AVAILABILITY.MANAGE_OWN',
@@ -79,7 +81,7 @@ export async function renderCalendarPage({ container, query, session, navigate, 
 
   let viewMode = query?.get('view') || 'month';
   if (!VIEWS.some((v) => v.id === viewMode)) viewMode = 'month';
-  let anchorDate = query?.get('date') || '2026-12-25';
+  let anchorDate = query?.get('date') || getTodayIsoInZone();
   let selectedPeriodId = query?.get('periodId') || '';
   let requestedStatus = query?.get('status') === 'PUBLISHED' ? 'PUBLISHED' : '';
   let filterTeamId = '';
@@ -95,10 +97,13 @@ export async function renderCalendarPage({ container, query, session, navigate, 
     host.appendChild(createSkeleton({ rows: 6, label: 'Loading schedule calendar…' }));
 
     try {
+      const gridDates = getMonthGridDates(anchorDate);
+      const rangeStart = addDaysIso(gridDates[0], -7);
+      const rangeEnd = addDaysIso(gridDates[gridDates.length - 1], 7);
       const [periodsRes, holidaysRes, recurringRes, availabilityRes, employeesRes, teamsRes] = await Promise.all([
         canReadRoster ? rosterApi.listRosterPeriods({ page: 0, pageSize: 50, signal }).catch(() => null) : Promise.resolve(null),
-        canReadHolidays ? holidaysApi.listHolidays({ page: 0, pageSize: 100, signal }).catch(() => null) : Promise.resolve(null),
-        canReadHolidays ? holidaysApi.listRecurringHolidays({ signal }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+        canReadHolidays ? holidaysApi.listHolidays({ fromDate: rangeStart, toDate: rangeEnd, page: 0, pageSize: 100, signal }).catch(() => null) : Promise.resolve(null),
+        canReadHolidays ? holidaysApi.listRecurringHolidays({ fromDate: rangeStart, toDate: rangeEnd, signal }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
         canReadAvailability ? availabilityApi.listAvailability({ page: 0, pageSize: 100, signal }).catch(() => null) : Promise.resolve(null),
         canReadEmployees ? employeesApi.listEmployees({ page: 0, pageSize: 100, active: true, signal }).catch(() => null) : Promise.resolve(null),
         canReadEmployees && (hasScope('ORG') || hasScope('TEAM'))
@@ -108,16 +113,87 @@ export async function renderCalendarPage({ container, query, session, navigate, 
       if (signal?.aborted) return;
 
       const periods = periodsRes?.items || [];
-      if (!selectedPeriodId && periods.length) {
-        selectedPeriodId = String(periods[0].id);
-      }
 
       let roster = null;
-      if (canReadRoster && selectedPeriodId) {
-        roster = await rosterApi
-          .getRoster(selectedPeriodId, { status: requestedStatus || undefined, signal })
-          .catch(() => null);
+      if (canReadRoster && periods.length) {
+        if (selectedPeriodId) {
+          roster = await rosterApi
+            .getRoster(selectedPeriodId, { status: requestedStatus || 'PUBLISHED', signal })
+            .catch(() => null);
+        } else {
+          const publishedRosters = await Promise.all(
+            periods
+              .filter((p) => p.status !== 'CLOSED')
+              .map((p) => rosterApi.getRoster(p.id, { status: requestedStatus || 'PUBLISHED', signal }).catch(() => null))
+          );
+          const mergedVersions = [];
+          const mergedSlots = [];
+          const mergedAssignments = [];
+          for (const r of publishedRosters) {
+            if (!r) continue;
+            if (Array.isArray(r.versions)) mergedVersions.push(...r.versions);
+            if (Array.isArray(r.slots)) mergedSlots.push(...r.slots);
+            if (Array.isArray(r.assignments)) mergedAssignments.push(...r.assignments);
+          }
+          roster = { versions: mergedVersions, slots: mergedSlots, assignments: mergedAssignments };
+        }
         if (signal?.aborted) return;
+      } else if (!canReadRoster && canReadDutyHistory && (session?.user?.employeeId != null || hasScope('TEAM'))) {
+        const scopedEmployeeId = hasScope('TEAM') && !hasScope('ORG') ? undefined : session.user.employeeId;
+        const [primaryRes, standbyRes] = await Promise.all([
+          historyApi.getDutyHistory({
+            employeeId: scopedEmployeeId,
+            dimension: 'EFFECTIVE_PUBLISHED_PRIMARY_CREDIT',
+            fromDate: rangeStart,
+            toDate: rangeEnd,
+            page: 0,
+            pageSize: 100,
+            signal,
+          }).catch(() => ({ items: [] })),
+          historyApi.getDutyHistory({
+            employeeId: scopedEmployeeId,
+            dimension: 'STANDBY_ASSIGNMENT',
+            fromDate: rangeStart,
+            toDate: rangeEnd,
+            page: 0,
+            pageSize: 100,
+            signal,
+          }).catch(() => ({ items: [] })),
+        ]);
+        if (signal?.aborted) return;
+        const dutyItems = [...(primaryRes?.items || []), ...(standbyRes?.items || [])];
+        const synthSlots = [];
+        const synthAssignments = [];
+        for (const d of dutyItems) {
+          const asgId = d.assignmentId ?? d.id;
+          if (asgId == null) continue;
+          synthSlots.push({
+            id: asgId,
+            holidayId: d.holidayId,
+            holidayName: d.holidayName || `Holiday #${d.holidayId}`,
+            holidayDate: d.holidayDate,
+            slotType: d.slotType || 'PRIMARY',
+            slotNumber: d.slotNumber ?? 1,
+            assignmentId: asgId,
+          });
+          synthAssignments.push({
+            id: asgId,
+            holidayId: d.holidayId,
+            holidayName: d.holidayName || `Holiday #${d.holidayId}`,
+            holidayDate: d.holidayDate,
+            slotType: d.slotType || 'PRIMARY',
+            slotNumber: d.slotNumber ?? 1,
+            employeeId: d.employeeId,
+            employeeDisplayName: d.employeeDisplayName || session.user.displayName || `Employee #${d.employeeId}`,
+            origin: d.origin || 'SYSTEM',
+            status: d.status || 'PUBLISHED',
+          });
+        }
+        roster = {
+          versions: dutyItems.length ? [{ id: 1, versionNumber: 1, status: 'PUBLISHED' }] : [],
+          slots: synthSlots,
+          assignments: synthAssignments,
+        };
       }
 
       const holidays = [
@@ -294,11 +370,14 @@ export async function renderCalendarPage({ container, query, session, navigate, 
           },
         },
         periods.length
-          ? periods.map((p) => {
-              const opt = el('option', { value: String(p.id) }, `${p.periodName} (${p.periodCode})`);
-              if (String(p.id) === String(selectedPeriodId)) opt.selected = true;
-              return opt;
-            })
+          ? [
+              el('option', { value: '', selected: !selectedPeriodId }, 'All published periods'),
+              ...periods.map((p) => {
+                const opt = el('option', { value: String(p.id) }, `${p.periodName} (${p.periodCode})`);
+                if (String(p.id) === String(selectedPeriodId)) opt.selected = true;
+                return opt;
+              }),
+            ]
           : el('option', { value: '' }, 'No periods')
       );
 
@@ -382,7 +461,9 @@ export async function renderCalendarPage({ container, query, session, navigate, 
             [
               el('option', { value: '' }, 'All people'),
               ...employees.map((emp) => {
-                const opt = el('option', { value: String(emp.id) }, emp.displayName);
+                const name = emp.displayName || emp.employeeCode || `Employee #${emp.id}`;
+                const label = emp.employeeCode && !name.includes(emp.employeeCode) ? `${name} — ${emp.employeeCode}` : name;
+                const opt = el('option', { value: String(emp.id) }, label);
                 if (String(emp.id) === filterEmployeeId) opt.selected = true;
                 return opt;
               }),
@@ -567,38 +648,59 @@ export async function renderCalendarPage({ container, query, session, navigate, 
               );
             }
           } else if (ev.kind === 'HOLIDAY' && canManageHolidays) {
+            const isRecurringStub = String(ev.raw.id || '').startsWith('recurring-');
+            const targetHref = isRecurringStub
+              ? `/holidays/new?date=${encodeURIComponent(ev.raw.holidayDate)}`
+              : `/holidays/${ev.raw.id}`;
             actions.appendChild(
               el(
                 'a',
                 {
-                  href: `/holidays/${ev.raw.id}`,
+                  href: targetHref,
                   className: 'btn btn-secondary btn-sm',
                   onClick: (e) => {
                     e.preventDefault();
-                    navigate(`/holidays/${ev.raw.id}`);
+                    navigate(targetHref);
                   },
                 },
-                'Configure holiday'
+                isRecurringStub ? 'Schedule holiday' : 'Configure holiday'
               )
             );
           }
 
-          inspectorHost.append(
-            el('div', { className: 'panel__header' }, el('h3', {}, ev.title), closeBtn),
-            el('p', { className: 'muted' }, `${formatShortDay(ev.date)} (${ev.date})`),
-            el('p', {}, ev.subtitle),
-            ev.isPublished ? createStatusBadge('PUBLISHED', 'Published official') : createStatusBadge(ev.kind),
+          safeAppend(
+            inspectorHost,
+            el('div', { className: 'panel__header' }, el('h3', {}, ev.title || 'Holiday event'), closeBtn),
+            el('p', { className: 'muted' }, `${formatShortDay(ev.date)} (${ev.date || 'Date not set'})`),
+            el('p', {}, ev.subtitle || 'No additional details provided'),
+            ev.isPublished ? createStatusBadge('PUBLISHED', 'Published official') : createStatusBadge(ev.kind || 'HOLIDAY'),
             ev.assignment
               ? el(
                   'dl',
                   { className: 'kv-grid' },
-                  el('div', { className: 'kv-item' }, el('dt', {}, 'Origin'), el('dd', {}, ev.assignment.origin)),
-                  el('div', { className: 'kv-item' }, el('dt', {}, 'Status'), el('dd', {}, ev.assignment.status))
+                  el('div', { className: 'kv-item' }, el('dt', {}, 'Origin'), el('dd', {}, ev.assignment.origin || 'Not provided')),
+                  el('div', { className: 'kv-item' }, el('dt', {}, 'Status'), el('dd', {}, ev.assignment.status || 'Unknown'))
                 )
-              : null,
+              : el(
+                  'dl',
+                  { className: 'kv-grid' },
+                  el(
+                    'div',
+                    { className: 'kv-item' },
+                    el('dt', {}, 'Source'),
+                    el(
+                      'dd',
+                      {},
+                      String(ev.raw?.id || '').startsWith('recurring-')
+                        ? 'Recurring rule'
+                        : 'Configured holiday'
+                    )
+                  ),
+                  el('div', { className: 'kv-item' }, el('dt', {}, 'Status'), el('dd', {}, ev.status || ev.raw?.status || 'ACTIVE'))
+                ),
             ev.raw?.dutyWindowStart
               ? el('p', { className: 'muted' }, `Window: ${formatDateTimeUtc(ev.raw.dutyWindowStart)} – ${formatDateTimeUtc(ev.raw.dutyWindowEnd)}`)
-              : null,
+              : el('p', { className: 'muted' }, 'Duty window: Not applicable / Default full day'),
             actions
           );
         } else if (item.type === 'AVAILABILITY') {

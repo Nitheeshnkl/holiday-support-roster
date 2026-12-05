@@ -197,6 +197,43 @@ public class DevRoleAccountsRunner implements ApplicationRunner {
                         "SECURITY",
                         nowUtc);
                 log.info("Provisioned local dev test account: email={}, role={}", spec.email(), spec.role());
+            } else if (!account.isActive() || account.isLoginLocked(now)
+                    || !passwordEncoder.matches(devPassword, account.getPasswordHash())) {
+                String hash = passwordEncoder.encode(devPassword);
+                account.activate(hash, now);
+                account.recordSuccessfulLogin(now);
+                account = accounts.save(account);
+                entityManager.flush();
+                log.info("Synchronized local dev test account credentials: username={}, email={}, role={}",
+                        account.getUsername(), spec.email(), spec.role());
+            }
+
+            if ("MANAGER".equals(spec.role())) {
+                Number grantCount = (Number) entityManager.createNativeQuery("""
+                        select count(*) from approval_authority_grant
+                        where user_account_id = :accountId
+                          and scope_type = 'ORGANISATION'
+                          and revoked_at_utc is null
+                        """)
+                        .setParameter("accountId", account.getId())
+                        .getSingleResult();
+                if (grantCount == null || grantCount.longValue() == 0L) {
+                    Long granterId = actorAccountId != null ? actorAccountId : account.getId();
+                    entityManager.createNativeQuery("""
+                            insert into approval_authority_grant
+                                (user_account_id, authority_code, scope_type, team_id, valid_from, valid_to,
+                                 granted_by_user_account_id, reason, created_at_utc)
+                            values (:accountId, 'REPLACEMENT.APPROVE', 'ORGANISATION', null, :validFrom, :validTo,
+                                    :granterId, 'Local dev manager demo approval grant', :createdAt)
+                            """)
+                            .setParameter("accountId", account.getId())
+                            .setParameter("validFrom", DEV_START_DATE)
+                            .setParameter("validTo", LocalDate.of(2099, 12, 31))
+                            .setParameter("granterId", granterId)
+                            .setParameter("createdAt", nowUtc)
+                            .executeUpdate();
+                    log.info("Provisioned ORGANISATION approval grant for local dev manager: {}", account.getUsername());
+                }
             }
 
             if (actorAccountId == null) {
@@ -227,6 +264,7 @@ public class DevRoleAccountsRunner implements ApplicationRunner {
                         devTeam.getId(), tlEmployeeId, DEV_START_DATE, null, actorAccountId, now));
             }
         }
+        log.info("Local dev demo accounts ready: dev_admin (ADMIN), dev_manager (MANAGER), dev_tl (TEAM_LEAD), dev_member (MEMBER)");
     }
 
     public static boolean isLocalDevDatabase(String url) {

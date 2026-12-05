@@ -94,6 +94,7 @@ export async function renderTeamLeadAssignmentsPage({ container, params, signal 
       if (canManage) {
         const form = el('form', { className: 'panel stack', novalidate: true },
           el('h2', {}, items.some((item) => !item.effectiveTo) ? 'Appoint Team Lead' : 'Initial Team Lead appointment'),
+          el('p', { className: 'muted' }, 'The employee must already hold an active TEAM_LEAD role and an active membership in this team covering the Effective from date onward.'),
           createField({ name: 'employeeId', label: 'Employee ID', type: 'number', required: true, min: 1 }),
           createField({ name: 'effectiveFrom', label: 'Effective from', type: 'date', required: true }),
           el('button', { className: 'btn btn-primary', type: 'submit' }, 'Appoint'));

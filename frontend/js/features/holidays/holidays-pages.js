@@ -290,20 +290,26 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
                   el(
                     'h3',
                     {},
-                    el(
-                      'a',
-                      {
-                        href: `/holidays/${h.id}`,
-                        onClick: (e) => {
-                          e.preventDefault();
-                          navigate(`/holidays/${h.id}`);
+                    (() => {
+                      const isStub = String(h.id || '').startsWith('recurring-');
+                      const href = isStub
+                        ? `/holidays/new?date=${encodeURIComponent(h.holidayDate)}`
+                        : `/holidays/${h.id}`;
+                      return el(
+                        'a',
+                        {
+                          href,
+                          onClick: (e) => {
+                            e.preventDefault();
+                            navigate(href);
+                          },
                         },
-                      },
-                      h.name
-                    )
+                        h.name || 'Holiday'
+                      );
+                    })()
                   ),
                   el('div', { className: 'cluster' }, createStatusBadge(h.status || 'ACTIVE')),
-                  el('p', { className: 'muted' }, `Assigned: ${(h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'Not yet assigned'}`),
+                  el('p', { className: 'muted' }, `Assigned: ${(h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'UNSCHEDULED (outside active roster period or pending reconciliation)'}`),
                   el('p', { className: 'muted' }, `Primary required: ${h.primaryCount ?? 0} · Standby required: ${h.standbyCount ?? 0}`)
                 )
               )
@@ -320,18 +326,23 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
               key: 'name',
               label: 'Holiday',
               isRowHeader: true,
-              render: (h) =>
-                el(
+              render: (h) => {
+                const isStub = String(h.id || '').startsWith('recurring-');
+                const href = isStub
+                  ? `/holidays/new?date=${encodeURIComponent(h.holidayDate)}`
+                  : `/holidays/${h.id}`;
+                return el(
                   'a',
                   {
-                    href: `/holidays/${h.id}`,
+                    href,
                     onClick: (e) => {
                       e.preventDefault();
-                      navigate(`/holidays/${h.id}`);
+                      navigate(href);
                     },
                   },
-                  h.name
-                ),
+                  h.name || 'Holiday'
+                );
+              },
             },
             { key: 'holidayDate', label: 'Date', render: (h) => formatIsoDate(h.holidayDate) },
             { key: 'primaryCount', label: 'Primary count' },
@@ -339,7 +350,9 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
             {
               key: 'assignedEmployeeNames',
               label: 'Assigned employees',
-              render: (h) => (h.assignedEmployeeNames || []).filter(Boolean).join(', ') || 'Not yet assigned',
+              render: (h) =>
+                (h.assignedEmployeeNames || []).filter(Boolean).join(', ') ||
+                'UNSCHEDULED (outside active roster period or pending reconciliation)',
             },
             {
               key: 'dutyWindowStart',
@@ -353,19 +366,24 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
             {
               key: 'actions',
               label: 'Actions',
-              render: (h) =>
-                el(
+              render: (h) => {
+                const isStub = String(h.id || '').startsWith('recurring-');
+                const href = isStub
+                  ? `/holidays/new?date=${encodeURIComponent(h.holidayDate)}`
+                  : `/holidays/${h.id}`;
+                return el(
                   'a',
                   {
-                    href: `/holidays/${h.id}`,
+                    href,
                     className: 'btn btn-secondary btn-sm',
                     onClick: (e) => {
                       e.preventDefault();
-                      navigate(`/holidays/${h.id}`);
+                      navigate(href);
                     },
                   },
-                  canManage ? 'Inspect / Edit' : 'Inspect'
-                ),
+                  isStub ? 'Schedule holiday' : (canManage ? 'Inspect / Edit' : 'Inspect')
+                );
+              },
             },
           ],
           rows: items,
@@ -460,6 +478,23 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
       defaultHolidayDate = inheritedDate || getTodayIsoInZone();
     }
   }
+  const isRotationEligibleOnDate = (employee, dateStr) => {
+    if (!employee || employee.active === false) return false;
+    if (!employee.rotationEligibleFrom) return false;
+    if (dateStr) {
+      if (employee.rotationEligibleFrom > dateStr) return false;
+      if (employee.rotationEligibleTo && employee.rotationEligibleTo < dateStr) return false;
+      if (employee.employmentStartDate && employee.employmentStartDate > dateStr) return false;
+      if (employee.employmentEndDate && employee.employmentEndDate < dateStr) return false;
+    }
+    return true;
+  };
+  const toEmployeeOption = (employee) => ({
+    value: String(employee.id),
+    label: `${employee.displayName || `${employee.firstName || ''} ${employee.lastName || ''}`.trim() || employee.employeeCode || `Employee #${employee.id}`} · ${employee.employeeCode || ''}${employee.teamName ? ` (${employee.teamName})` : ''}`,
+    raw: employee,
+  });
+
   if (canManage) {
     try {
       const [employeesRes, teamsRes] = await Promise.all([
@@ -468,8 +503,9 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
           ? employeesApi.listTeams({ page: 0, pageSize: 100, signal })
           : Promise.resolve({ items: [] }),
       ]);
-      employeeOptions = (employeesRes?.items || []).map((employee) =>
-        ({ value: String(employee.id), label: `${employee.displayName || employee.employeeCode || `Employee #${employee.id}`} · ${employee.employeeCode || ''}` }));
+      employeeOptions = (employeesRes?.items || [])
+        .filter((employee) => isRotationEligibleOnDate(employee, defaultHolidayDate))
+        .map(toEmployeeOption);
       teamOptions = (teamsRes?.items || []).map((team) =>
         ({ value: String(team.id), label: team.name || `Team #${team.id}` }));
     } catch (err) {
@@ -480,6 +516,19 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
 
   let existing = null;
   if (!isNew) {
+    if (!/^\d+$/.test(String(params.holidayId || ''))) {
+      host.append(
+        el('h1', { id: 'main-heading', tabindex: '-1' }, 'Holiday unavailable'),
+        createAlert({
+          variant: 'warning',
+          title: 'Invalid holiday identifier',
+          message: 'Select a valid configured holiday from the Holidays list or Calendar.',
+          actionLabel: 'View holidays',
+          onAction: () => navigate('/holidays'),
+        })
+      );
+      return;
+    }
     host.appendChild(createSkeleton({ rows: 4, label: 'Loading holiday…' }));
     try {
       existing = await holidaysApi.getHoliday(params.holidayId, { signal });
@@ -550,7 +599,7 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
   const submitBtn = el(
     'button',
     { type: 'submit', className: 'btn btn-primary' },
-    isNew ? 'Create holiday' : 'Save pre-publication changes'
+    isNew ? 'Create holiday' : 'Save Changes'
   );
 
   // IMPORTANT (FDR-04): Do NOT set default values for primaryCount / standbyCount on creation
@@ -643,8 +692,8 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
           options: [{ value: '', label: 'All allowed employees' }, ...teamOptions],
         }),
         el(
-          'label',
-          { className: 'field' },
+          'div',
+          { id: 'manual-assignment-container', className: 'field stack-sm' },
           el('span', { className: 'field__label' }, 'Directly assigned employees'),
           el('input', {
             id: 'manual-employee-search',
@@ -653,17 +702,24 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
             placeholder: 'Search employee name or code',
             'aria-label': 'Search eligible employees',
           }),
+          el('div', { id: 'manual-selected-employees', className: 'cluster', 'aria-live': 'polite' }),
+          el('div', {
+            id: 'manual-employee-list',
+            className: 'stack-xs',
+            style: 'max-height: 220px; overflow-y: auto; border: 1px solid var(--border, #d0d7de); border-radius: 6px; padding: 8px;',
+            role: 'group',
+            'aria-label': 'Eligible employees',
+          }),
           el('select', {
             id: 'manualEmployeeIds',
             name: 'manualEmployeeIds',
             className: 'select',
             multiple: true,
-            size: Math.min(8, Math.max(4, employeeOptions.length)),
-            'aria-describedby': 'manual-assignment-hint',
-          }, ...employeeOptions.map((option) =>
-            el('option', { value: option.value }, option.label))),
+            hidden: true,
+            'aria-hidden': 'true',
+          }),
           el('small', { id: 'manual-assignment-hint', className: 'muted' },
-            'Hold Ctrl/Cmd to select the exact number of Primary and Standby employees.')
+            'Select the exact number of Primary and Standby employees. Selections are preserved when switching teams or searching.')
         )
       )
     ),
@@ -715,9 +771,16 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
                 navigate('/roster');
               },
             },
-            'Automatic roster update'
+            'Open Roster Periods'
           )
         : null
+    ),
+    el(
+      'p',
+      { className: 'muted' },
+      isNew
+        ? 'Create Holiday saves this holiday and automatically updates/re-publishes active non-closed roster periods.'
+        : 'Save Changes saves holiday updates and refreshes active non-closed roster periods. Open Roster Periods lets you inspect versions or reconcile existing holidays.'
     )
   );
 
@@ -733,25 +796,93 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
       : 'Select a holiday date';
   }, { signal });
 
+  let selectedEmployeesMap = new Map();
   if (isNew) {
     const modeSelect = form.elements.namedItem('assignmentMode');
     const teamSelect = form.elements.namedItem('assignmentTeamId');
+    const manualContainer = form.querySelector('#manual-assignment-container');
+    const employeeListEl = form.querySelector('#manual-employee-list');
+    const selectedSummaryEl = form.querySelector('#manual-selected-employees');
     const employeeSelect = form.querySelector('#manualEmployeeIds');
     const employeeSearch = form.querySelector('#manual-employee-search');
     let allEmployeeOptions = [...employeeOptions];
 
+    const syncHiddenSelectAndChips = () => {
+      if (employeeSelect) {
+        employeeSelect.replaceChildren(
+          ...Array.from(selectedEmployeesMap.values()).map((opt) =>
+            el('option', { value: opt.value, selected: true }, opt.label)
+          )
+        );
+      }
+      if (selectedSummaryEl) {
+        if (selectedEmployeesMap.size === 0) {
+          selectedSummaryEl.replaceChildren(
+            el('span', { className: 'muted' }, 'No employees selected yet.')
+          );
+        } else {
+          selectedSummaryEl.replaceChildren(
+            el('strong', {}, `Selected (${selectedEmployeesMap.size}):`),
+            ...Array.from(selectedEmployeesMap.values()).map((opt) =>
+              el(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn btn-secondary btn-sm',
+                  'aria-label': `Remove ${opt.label}`,
+                  onClick: () => {
+                    selectedEmployeesMap.delete(opt.value);
+                    syncEmployeeOptions();
+                  },
+                },
+                `${opt.label} ×`
+              )
+            )
+          );
+        }
+      }
+    };
+
     const syncEmployeeOptions = () => {
       const query = String(employeeSearch?.value || '').trim().toLowerCase();
       const mode = String(modeSelect?.value || 'SYSTEM');
-      const manualArea = employeeSelect?.closest('.field');
-      if (manualArea) manualArea.hidden = mode !== 'MANUAL';
+      if (manualContainer) manualContainer.hidden = mode !== 'MANUAL';
       if (teamSelect?.closest('.field')) teamSelect.closest('.field').hidden = mode !== 'MANUAL';
-      if (!employeeSelect) return;
-      const selected = new Set(Array.from(employeeSelect.selectedOptions).map((option) => option.value));
+      syncHiddenSelectAndChips();
+      if (!employeeListEl) return;
       const filtered = allEmployeeOptions.filter((option) =>
         !query || option.label.toLowerCase().includes(query));
-      employeeSelect.replaceChildren(...filtered.map((option) =>
-        el('option', { value: option.value, selected: selected.has(option.value) }, option.label)));
+      if (!filtered.length) {
+        employeeListEl.replaceChildren(el('span', { className: 'muted' }, 'No matching employees found.'));
+        return;
+      }
+      employeeListEl.replaceChildren(
+        ...filtered.map((option) => {
+          const checked = selectedEmployeesMap.has(option.value);
+          const checkbox = el('input', {
+            type: 'checkbox',
+            value: option.value,
+            checked,
+          });
+          checkbox.addEventListener('change', () => {
+            if (checkbox.checked) {
+              selectedEmployeesMap.set(option.value, option);
+            } else {
+              selectedEmployeesMap.delete(option.value);
+            }
+            syncHiddenSelectAndChips();
+          }, { signal });
+          return el(
+            'label',
+            {
+              className: 'cluster',
+              style: 'cursor: pointer; padding: 4px 6px; border-radius: 4px;',
+            },
+            checkbox,
+            el('span', {}, option.label)
+          );
+        })
+      );
     };
 
     modeSelect?.addEventListener('change', syncEmployeeOptions, { signal });
@@ -762,8 +893,9 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
         const result = teamId
           ? await employeesApi.listEmployees({ page: 0, pageSize: 100, active: true, teamId, signal })
           : await employeesApi.listEmployees({ page: 0, pageSize: 100, active: true, signal });
-        allEmployeeOptions = (result?.items || []).map((employee) =>
-          ({ value: String(employee.id), label: `${employee.displayName || employee.employeeCode || `Employee #${employee.id}`} · ${employee.employeeCode || ''}` }));
+        allEmployeeOptions = (result?.items || [])
+          .filter((employee) => isRotationEligibleOnDate(employee, holidayDateInput?.value || defaultHolidayDate))
+          .map(toEmployeeOption);
         syncEmployeeOptions();
       } catch (err) {
         if (!isAbortError(err)) {
@@ -797,8 +929,13 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
         dutyWindowStart: fromDateTimeLocalValue(fd.get('dutyWindowStart')),
         dutyWindowEnd: fromDateTimeLocalValue(fd.get('dutyWindowEnd')),
         assignmentMode: String(fd.get('assignmentMode') || 'SYSTEM'),
-        assignmentTeamId: fd.get('assignmentTeamId') ? Number(fd.get('assignmentTeamId')) : null,
-        manualEmployeeIds: fd.getAll('manualEmployeeIds').map((value) => Number(value)).filter(Number.isFinite),
+        // assignmentTeamId is a UI employee-list filter; omit it on MANUAL submit so cross-team selections are allowed
+        assignmentTeamId: String(fd.get('assignmentMode') || 'SYSTEM') === 'MANUAL'
+          ? null
+          : (fd.get('assignmentTeamId') ? Number(fd.get('assignmentTeamId')) : null),
+        manualEmployeeIds: selectedEmployeesMap.size > 0
+          ? Array.from(selectedEmployeesMap.keys()).map((value) => Number(value)).filter(Number.isFinite)
+          : fd.getAll('manualEmployeeIds').map((value) => Number(value)).filter(Number.isFinite),
       };
 
       submitBtn.disabled = true;

@@ -116,6 +116,38 @@ class ReconciliationTests {
     }
 
     @Test
+    void weekendAndSaturdayHolidaysAreEligibleForCreationAndBulkImport() {
+        HolidayRepository holidays = mock(HolidayRepository.class);
+        EmployeeRepository employees = mock(EmployeeRepository.class);
+        CalendarService service = new CalendarService(holidays, employees, new OrganizationAuthorization(), FIXED_CLOCK);
+        when(employees.countActiveRotationEligibleOn(any())).thenReturn(10L);
+        when(holidays.existsByHolidayDateAndIdNot(any(), anyLong())).thenReturn(false);
+        when(holidays.findByHolidayDateIn(anyCollection())).thenReturn(List.of());
+        when(holidays.save(any())).thenAnswer(inv -> {
+            Holiday h = inv.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(h, "id", 101L);
+            return h;
+        });
+
+        // 2027-02-07 = Sunday, 2027-02-13 = 2nd Saturday, 2027-02-27 = 4th Saturday
+        Holiday sunday = service.create("Sunday Duty", LocalDate.of(2027, 2, 7), 1, 1, null, null, adminAuth());
+        assertEquals(LocalDate.of(2027, 2, 7), sunday.getHolidayDate());
+
+        String csv = """
+                holiday_name,holiday_date,description,category,primary_required,standby_required,status
+                Sunday Support,2027-02-07,Sunday holiday,PUBLIC,1,1,ACTIVE
+                Second Saturday,2027-02-13,2nd Sat holiday,PUBLIC,1,1,ACTIVE
+                Fourth Saturday,2027-02-27,4th Sat holiday,PUBLIC,1,1,ACTIVE
+                """;
+
+        CalendarService.BulkImportPreview preview = service.previewBulkImport(csv, adminAuth());
+        assertEquals(3, preview.totalRows());
+        assertEquals(3, preview.validCount());
+        assertEquals(0, preview.duplicateCount());
+        assertEquals(0, preview.invalidCount());
+    }
+
+    @Test
     void rosterPeriodCreationRejectsEmptyHolidaysWhenConfirmedAndGenerationShowsActionableError() {
         RosterPeriodRepository periods = mock(RosterPeriodRepository.class);
         RosterVersionRepository versions = mock(RosterVersionRepository.class);

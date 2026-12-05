@@ -1,0 +1,21 @@
+create table if not exists assignment_decision_explanation (
+    id bigint unsigned not null auto_increment primary key,
+    assignment_id bigint unsigned not null,
+    roster_version_id bigint unsigned not null,
+    holiday_id bigint unsigned not null,
+    employee_id bigint unsigned not null,
+    slot_type varchar(20) not null,
+    assignment_origin varchar(20) not null,
+    decision_timestamp_utc datetime(6) not null,
+    eligibility_result varchar(40) not null,
+    fairness_credits_before bigint not null,
+    same_team_paired boolean not null,
+    days_since_last_primary bigint null,
+    eligible_candidate_count int not null,
+    selection_reasons_json text not null,
+    competing_candidates_json text null,
+    created_at_utc datetime(6) not null,
+    constraint uq_assignment_decision_explanation_assignment unique (assignment_id),
+    constraint fk_assignment_explanation_assignment foreign key (assignment_id) references assignment(id),
+    index idx_assignment_explanation_version_holiday (roster_version_id, holiday_id)
+);

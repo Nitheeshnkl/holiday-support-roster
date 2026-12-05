@@ -5,6 +5,7 @@ import { setUnauthorizedHandler } from './api/client.js';
 import * as sessionApi from './api/session.js';
 import * as notificationsApi from './api/notifications.js';
 import {
+  canApproveReplacements,
   clearSession,
   getSnapshot,
   hasAnyPermission,
@@ -94,10 +95,13 @@ const ROUTES = [
   { path: '/employees/:employeeId/edit', title: 'Edit person', check: () => hasPermission('ORG.USER.MANAGE') && hasScope('ORG'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'People & Teams', path: '/employees' }, { label: 'Edit' }], render: renderEmployeeFormPage },
   { path: '/teams', title: 'Team allocation', check: () => hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'People & Teams', path: '/employees' }, { label: 'Team allocation' }], render: renderTeamsPage },
   { path: '/teams/:teamId/team-leads', title: 'Team Lead history', check: () => hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Teams', path: '/teams' }, { label: 'Team Lead history' }], render: renderTeamLeadAssignmentsPage },
-  { path: '/authority/grants', title: 'Unavailable', allowAnySession: true, breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Unavailable' }], render: (ctx) => renderStatusNoticePage({ ...ctx, mode: 'unavailable', isAuthenticated: Boolean(ctx.session) }) },
+  { path: '/authority/grants', title: 'Approval Authority Grants', check: () => hasPermission('ORG.AUTHORITY.MANAGE') && hasScope('ORG'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'People & Teams', path: '/employees' }, { label: 'Approval Authority Grants' }], render: renderApprovalGrantsPage },
 
   { path: '/roster', title: 'Rosters', check: () => hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Rosters' }], render: renderRosterPeriodsPage },
   { path: '/roster/:periodId', title: 'Roster', check: () => hasPermission('ROSTER.READ') && (hasRole('ADMIN') || hasRole('MANAGER')), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Rosters', path: '/roster' }, { label: `Roster #${p.periodId}` }], render: renderRosterOverviewPage },
+  { path: '/replacements', title: 'Replacement requests', check: () => hasAnyPermission(['REPLACEMENT.READ', 'REPLACEMENT.REQUEST_OWN', 'REPLACEMENT.APPROVE']) || canApproveReplacements(), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Replacement requests' }], render: renderReplacementListPage },
+  { path: '/replacements/new', title: 'Request replacement', check: () => hasPermission('REPLACEMENT.REQUEST_OWN'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Replacement requests', path: '/replacements' }, { label: 'Request replacement' }], render: renderCreateReplacementPage },
+  { path: '/replacements/:requestId', title: 'Replacement detail', check: () => hasAnyPermission(['REPLACEMENT.READ', 'REPLACEMENT.REQUEST_OWN', 'REPLACEMENT.APPROVE']) || canApproveReplacements(), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Replacement requests', path: '/replacements' }, { label: `Request #${p.requestId}` }], render: renderReplacementDetailPage },
   { path: '/duty-history', title: 'Work History', check: () => hasPermission('DUTY.REPORT.READ') && (hasScope('ORG') || hasScope('TEAM')) && (hasRole('ADMIN') || hasRole('MANAGER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Work History' }], render: renderDutyHistoryPage },
   { path: '/handover', title: 'Handover', check: () => hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE']) && (hasRole('TEAM_LEAD') || hasRole('MEMBER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Handover' }], render: renderHandoverListPage },
   { path: '/handover/:handoverId', title: 'Handover detail', check: () => hasPermission('HANDOVER.READ') && (hasRole('TEAM_LEAD') || hasRole('MEMBER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Handover', path: '/handover' }, { label: 'Detail' }], render: renderHandoverDetailPage },

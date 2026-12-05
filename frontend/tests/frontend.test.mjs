@@ -942,3 +942,67 @@ test('replacement assignment picker does not display internal assignment IDs', (
   );
   assert.doesNotMatch(replacementSource, /\(ID #\$\{a\.id\}\)/);
 });
+
+test('manual holiday assignment UI preserves multi-team employee selections across filter changes', () => {
+  const holidaysSource = fs.readFileSync(
+    path.join(frontendRoot, 'js/features/holidays/holidays-pages.js'),
+    'utf8'
+  );
+  assert.match(holidaysSource, /selectedEmployeesMap/);
+  assert.match(holidaysSource, /manual-selected-employees/);
+  assert.match(holidaysSource, /manual-employee-list/);
+  assert.match(holidaysSource, /selectedEmployeesMap\.keys\(\)/);
+});
+
+test('replacement routes, role navigation, and roster reconciliation action are wired', () => {
+  const appSource = fs.readFileSync(path.join(frontendRoot, 'js/app.js'), 'utf8');
+  assert.match(appSource, /path: '\/replacements'/);
+  assert.match(appSource, /path: '\/replacements\/new'/);
+  assert.match(appSource, /path: '\/replacements\/:requestId'/);
+
+  const navSource = fs.readFileSync(path.join(frontendRoot, 'js/components/navigation.js'), 'utf8');
+  assert.match(navSource, /Request Replacement/);
+  assert.match(navSource, /Replacement Requests/);
+
+  const rosterSource = fs.readFileSync(path.join(frontendRoot, 'js/features/roster/roster-pages.js'), 'utf8');
+  assert.match(rosterSource, /Reconcile Existing Holidays/);
+  assert.match(rosterSource, /reconcileRosterPeriod/);
+});
+
+test('ROSTER-001..007 regressions: authority grants, availability lifecycle, calendar employee codes, and dashboard role guard', () => {
+  const appSource = fs.readFileSync(path.join(frontendRoot, 'js/app.js'), 'utf8');
+  assert.match(appSource, /path: '\/authority\/grants'.*renderApprovalGrantsPage/);
+
+  const navSource = fs.readFileSync(path.join(frontendRoot, 'js/components/navigation.js'), 'utf8');
+  assert.match(navSource, /Approval Grants/);
+
+  const availSource = fs.readFileSync(path.join(frontendRoot, 'js/features/availability/availability-pages.js'), 'utf8');
+  assert.match(availSource, /Pending status/);
+  assert.doesNotMatch(availSource, /without an approval queue/);
+
+  const calSource = fs.readFileSync(path.join(frontendRoot, 'js/features/calendar/calendar-page.js'), 'utf8');
+  assert.match(calSource, /— \$\{emp\.employeeCode\}/);
+
+  const dashSource = fs.readFileSync(path.join(frontendRoot, 'js/features/dashboard/dashboard-page.js'), 'utf8');
+  assert.match(dashSource, /hasPermission\('ROSTER\.READ'\) && \(hasRole\('ADMIN'\) \|\| hasRole\('MANAGER'\)\)/);
+});
+
+test('final refinement regressions: recurring period confirmation, Why assigned?, null-safe inspector, holiday actions, and bulk eligibility', () => {
+  const rosterSource = fs.readFileSync(path.join(frontendRoot, 'js/features/roster/roster-pages.js'), 'utf8');
+  assert.match(rosterSource, /listRecurringHolidays/);
+  assert.match(rosterSource, /recurringHolidayDates/);
+  assert.match(rosterSource, /Why assigned\?/);
+  assert.match(rosterSource, /confirmDialog\(\{[\s\S]*Reconcile existing holidays/);
+
+  const calSource = fs.readFileSync(path.join(frontendRoot, 'js/features/calendar/calendar-page.js'), 'utf8');
+  assert.match(calSource, /safeAppend\(\s*inspectorHost/);
+
+  const holSource = fs.readFileSync(path.join(frontendRoot, 'js/features/holidays/holidays-pages.js'), 'utf8');
+  assert.match(holSource, /Save Changes/);
+  assert.match(holSource, /Open Roster Periods/);
+  assert.match(holSource, /startsWith\('recurring-'\)/);
+
+  const orgSource = fs.readFileSync(path.join(frontendRoot, 'js/features/organization/organization-pages.js'), 'utf8');
+  assert.match(orgSource, /rotationEligible/);
+  assert.match(orgSource, /manualAssignmentEligible/);
+});

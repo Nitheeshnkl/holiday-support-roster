@@ -39,9 +39,14 @@ public final class TeamLeadAssignmentPolicy {
             LocalDate from,
             LocalDate to) {
         requireValidInterval(from, to);
-        if (!covers(teamLeadRoleIntervals, from, to) || !covers(teamMembershipIntervals, from, to)) {
+        String rangeLabel = from + " to " + (to == null ? "open-ended" : to);
+        if (!covers(teamLeadRoleIntervals, from, to)) {
             throw new IllegalArgumentException(
-                    "Team Lead role and team membership must cover the complete assignment interval.");
+                    "Team Lead role must cover the complete assignment interval (" + rangeLabel + ").");
+        }
+        if (!covers(teamMembershipIntervals, from, to)) {
+            throw new IllegalArgumentException(
+                    "Team membership in this team must cover the complete assignment interval (" + rangeLabel + ").");
         }
     }
 
