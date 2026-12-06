@@ -150,17 +150,37 @@ public class RosterService {
                                      List<Long> holidayIds, List<LocalDate> recurringHolidayDates,
                                      boolean requireHolidays, Authentication actor) {
         requireOrganizationPermission(actor, "ROSTER.GENERATE");
-        if (periods.existsByPeriodCodeIgnoreCase(code == null ? "" : code)) {
+        String resolvedCode = (code == null || code.isBlank())
+                ? generateUniquePeriodCode(start)
+                : code.trim();
+        if (periods.existsByPeriodCodeIgnoreCase(resolvedCode)) {
             throw new OrganizationService.OrganizationValidationException("A roster period with this code already exists.");
         }
-        if (start != null && end != null && !end.isBefore(start)
-                && periods.existsOverlappingPeriod(start, end)) {
-            throw new OrganizationService.OrganizationValidationException("Roster period dates must not overlap another roster period.");
+        if (start != null && end != null && !end.isBefore(start)) {
+            List<RosterPeriod> overlapping = periods.findOverlappingPeriods(start, end);
+            if (overlapping != null && !overlapping.isEmpty()) {
+                String details = overlapping.stream()
+                        .map(p -> p.getPeriodCode() + " (" + p.getStartDate() + " to " + p.getEndDate() + ")")
+                        .collect(java.util.stream.Collectors.joining(", "));
+                throw new OrganizationService.OrganizationValidationException(
+                        "Roster period dates overlap existing period(s): " + details + ".");
+            }
+            if (periods.existsOverlappingPeriod(start, end)) {
+                throw new OrganizationService.OrganizationValidationException(
+                        "Roster period dates must not overlap another roster period.");
+            }
         }
         Instant now = clock.instant();
         RosterPeriod period;
         try {
-            period = periods.saveAndFlush(new RosterPeriod(code, name, start, end, now));
+            period = periods.saveAndFlush(new RosterPeriod(resolvedCode, name, start, end, now));
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            if (code == null || code.isBlank()) {
+                resolvedCode = generateUniquePeriodCodeWithSuffix(start);
+                period = periods.saveAndFlush(new RosterPeriod(resolvedCode, name, start, end, now));
+            } else {
+                throw new OrganizationService.OrganizationValidationException("A roster period with this code already exists.");
+            }
         } catch (IllegalArgumentException ex) {
             throw new OrganizationService.OrganizationValidationException(ex.getMessage());
         }
@@ -253,6 +273,7 @@ public class RosterService {
         List<RosterVersion> published = new ArrayList<>();
         Instant syncNow = clock.instant();
         for (RosterPeriod period : candidates) {
+            syncRecurringHolidaysForPeriod(period, syncNow);
             if (jdbc != null) {
                 jdbc.update("""
                         insert ignore into roster_period_holiday (roster_period_id, holiday_id, created_at_utc)
@@ -353,6 +374,23 @@ public class RosterService {
                 if (h.getHolidayDate().isBefore(period.getStartDate()) || h.getHolidayDate().isAfter(period.getEndDate())) {
                     throw new OrganizationService.OrganizationValidationException(
                             "Holiday '" + h.getName() + "' (" + h.getHolidayDate() + ") is outside the roster period dates.");
+                }
+            }
+            if (jdbc != null && !found.isEmpty()) {
+                for (Holiday h : found) {
+                    List<Map<String, Object>> linked = jdbc.queryForList("""
+                            select rp.id as period_id, rp.period_code
+                            from roster_period_holiday rph
+                            join roster_period rp on rp.id = rph.roster_period_id
+                            where rph.holiday_id = ? and rph.roster_period_id <> ?
+                            limit 1
+                            """, h.getId(), period.getId());
+                    if (!linked.isEmpty()) {
+                        String otherCode = String.valueOf(linked.getFirst().get("period_code"));
+                        throw new OrganizationService.OrganizationValidationException(
+                                "Holiday '" + h.getName() + "' (" + h.getHolidayDate()
+                                        + ") is already linked to roster period " + otherCode + ".");
+                    }
                 }
             }
             return found;
@@ -1400,6 +1438,63 @@ public class RosterService {
         if (isAdminEmployee(employee.getId(), date)) {
             throw new OrganizationService.OrganizationValidationException("Administrators are excluded from Primary and Standby duty assignments.");
         }
+        if (isManagerEmployee(employee.getId(), date)) {
+            throw new OrganizationService.OrganizationValidationException("Managers are excluded from Primary and Standby duty assignments.");
+        }
+    }
+
+    private boolean isManagerEmployee(long employeeId, LocalDate date) {
+        if (jdbc == null) {
+            return false;
+        }
+        Integer count = jdbc.queryForObject("""
+                select count(*) from user_account ua
+                join user_role_assignment ura on ura.user_account_id = ua.id
+                join app_role r on r.id = ura.role_id
+                where ua.employee_id = ?
+                  and r.role_code = 'MANAGER'
+                  and ura.valid_from <= ?
+                  and (ura.valid_to is null or ura.valid_to >= ?)
+                """, Integer.class, employeeId, Date.valueOf(date), Date.valueOf(date));
+        return count != null && count > 0;
+    }
+
+    private String generateUniquePeriodCode(LocalDate startDate) {
+        LocalDate base = startDate != null ? startDate : businessDates.today();
+        String prefix = String.format(java.util.Locale.ROOT, "RP-%04d%02d-", base.getYear(), base.getMonthValue());
+        int seq = 1;
+        String candidate;
+        do {
+            candidate = prefix + String.format(java.util.Locale.ROOT, "%03d", seq++);
+        } while (periods.existsByPeriodCodeIgnoreCase(candidate));
+        return candidate;
+    }
+
+    private String generateUniquePeriodCodeWithSuffix(LocalDate startDate) {
+        LocalDate base = startDate != null ? startDate : businessDates.today();
+        String prefix = String.format(java.util.Locale.ROOT, "RP-%04d%02d-", base.getYear(), base.getMonthValue());
+        String suffix = java.util.UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
+        return prefix + suffix;
+    }
+
+    private void syncRecurringHolidaysForPeriod(RosterPeriod period, Instant now) {
+        if (period == null || period.getStartDate() == null || period.getEndDate() == null) return;
+        for (LocalDate d = period.getStartDate(); !d.isAfter(period.getEndDate()); d = d.plusDays(1)) {
+            if (!RecurringHolidayPolicy.isRecurringHoliday(d)) continue;
+            if (holidays.findByHolidayDate(d).isPresent()) continue;
+            String classification = RecurringHolidayPolicy.classification(d);
+            holidays.saveAndFlush(new Holiday(
+                    RecurringHolidayPolicy.displayName(d),
+                    "Synchronized from recurring weekend policy (" + classification + ").",
+                    classification,
+                    d,
+                    1,
+                    1,
+                    null,
+                    null,
+                    Holiday.Status.ACTIVE,
+                    now));
+        }
     }
 
 
@@ -1849,6 +1944,7 @@ public class RosterService {
             throw new OrganizationService.InvalidOrganizationState("Closed roster periods cannot be reconciled.");
         }
         Instant now = clock.instant();
+        syncRecurringHolidaysForPeriod(period, now);
         int linksCreated = 0;
         if (jdbc != null) {
             linksCreated = jdbc.update("""

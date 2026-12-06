@@ -70,6 +70,27 @@ public class CalendarService {
                 PageRequest.of(page, size));
     }
 
+    public record PeriodLink(Long rosterPeriodId, String rosterPeriodCode) { }
+
+    @Transactional(readOnly = true)
+    public Map<Long, PeriodLink> linkedRosterPeriods(java.util.Collection<Long> holidayIds) {
+        if (jdbc == null || holidayIds == null || holidayIds.isEmpty()) return Map.of();
+        String placeholders = holidayIds.stream().map(ignored -> "?").collect(java.util.stream.Collectors.joining(","));
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                select rph.holiday_id, rp.id as period_id, rp.period_code
+                from roster_period_holiday rph
+                join roster_period rp on rp.id = rph.roster_period_id
+                where rph.holiday_id in (""" + placeholders + ") order by rph.id asc", holidayIds.toArray());
+        Map<Long, PeriodLink> out = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            Long hid = ((Number) row.get("holiday_id")).longValue();
+            out.putIfAbsent(hid, new PeriodLink(
+                    ((Number) row.get("period_id")).longValue(),
+                    String.valueOf(row.get("period_code"))));
+        }
+        return out;
+    }
+
     @Transactional(readOnly = true)
     public Holiday getById(long id, Authentication caller) {
         if (!authorization.hasPermission(caller, "CALENDAR.READ")) {

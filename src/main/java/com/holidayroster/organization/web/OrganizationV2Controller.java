@@ -48,7 +48,11 @@ public class OrganizationV2Controller {
             @RequestParam(required = false) Long teamId,
             Authentication authentication) {
         Page<Employee> result = service.listEmployees(page, pageSize, active, search, teamId, authentication);
-        return new EmployeePage(result.getContent().stream().map(EmployeeView::from).toList(), PageMeta.from(result));
+        java.util.Map<Long, String> roleCodes = service.currentRoleCodes(
+                result.getContent().stream().map(Employee::getId).toList());
+        return new EmployeePage(result.getContent().stream()
+                .map(e -> EmployeeView.from(e, roleCodes.get(e.getId())))
+                .toList(), PageMeta.from(result));
     }
 
     @PostMapping("/employees")
@@ -283,11 +287,13 @@ public class OrganizationV2Controller {
     public record EmployeeBulkImportInput(@NotBlank @Size(max = 10_000_000) String csvContent) { }
     public record EmployeeView(Long id, String employeeCode, String firstName, String lastName, String displayName,
             String workEmail, LocalDate employmentStartDate, LocalDate employmentEndDate,
-            LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo, boolean active, long rowVersion) {
-        static EmployeeView from(Employee e) { return new EmployeeView(e.getId(), e.getEmployeeCode(), e.getFirstName(),
+            LocalDate rotationEligibleFrom, LocalDate rotationEligibleTo, boolean active, long rowVersion,
+            String roleCode) {
+        static EmployeeView from(Employee e) { return from(e, null); }
+        static EmployeeView from(Employee e, String roleCode) { return new EmployeeView(e.getId(), e.getEmployeeCode(), e.getFirstName(),
                 e.getLastName(), e.getDisplayName(), e.getWorkEmail(), e.getEmploymentStartDate(),
                 e.getEmploymentEndDate(), e.getRotationEligibleFrom(), e.getRotationEligibleTo(),
-                e.getStatus() == Employee.Status.ACTIVE, e.getRowVersion()); }
+                e.getStatus() == Employee.Status.ACTIVE, e.getRowVersion(), roleCode); }
     }
     public record EmployeePage(List<EmployeeView> items, PageMeta page) { }
     public record RoleList(List<OrganizationService.RoleView> items, PageMeta page) { }

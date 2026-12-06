@@ -199,7 +199,7 @@ public class RosterController {
                                       Integer standbyCount, Long employeeId,
                                       RosterSlot.Type slotType, Integer slotNumber,
                                       Boolean cancelled) { }
-    public record RosterPeriodInput(@NotBlank @Size(max = 40) String periodCode,
+    public record RosterPeriodInput(@Size(max = 40) String periodCode,
                                     @NotBlank @Size(max = 120) String periodName,
                                     @NotNull LocalDate startDate, @NotNull LocalDate endDate,
                                     List<Long> holidayIds,

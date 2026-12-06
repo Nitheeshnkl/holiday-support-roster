@@ -90,6 +90,32 @@ public class OrganizationService {
     }
 
     @Transactional(readOnly = true)
+    public Map<Long, String> currentRoleCodes(List<Long> employeeIds) {
+        if (entityManager == null || employeeIds == null || employeeIds.isEmpty()) return Map.of();
+        LocalDate today = businessDates.today();
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = entityManager.createNativeQuery("""
+                select ua.employee_id, r.role_code
+                from user_account ua
+                join user_role_assignment ura on ura.user_account_id = ua.id
+                join app_role r on r.id = ura.role_id
+                where ua.employee_id in (:ids)
+                  and ura.valid_from <= :today
+                  and (ura.valid_to is null or ura.valid_to >= :today)
+                order by ura.id desc
+                """)
+                .setParameter("ids", employeeIds)
+                .setParameter("today", today)
+                .getResultList();
+        Map<Long, String> out = new HashMap<>();
+        for (Object[] row : rows) {
+            Long empId = ((Number) row[0]).longValue();
+            out.putIfAbsent(empId, String.valueOf(row[1]));
+        }
+        return out;
+    }
+
+    @Transactional(readOnly = true)
     public Page<Employee> listEmployees(int page, int size, Boolean active, Authentication caller) {
         return listEmployees(page, size, active, null, null, caller);
     }
@@ -196,7 +222,7 @@ public class OrganizationService {
     public String employeeImportTemplateCsv(Authentication caller) {
         requireOrg(caller, "ORG.USER.MANAGE", true);
         return "employee_code,first_name,last_name,email,role,team_code,team_lead_team_codes,employment_start_date,employment_end_date,status,rotation_eligible,rotation_start_date,rotation_end_date,team_membership_start_date,team_membership_end_date\n"
-                + "EMP001,Alex,Example,alex@example.com,MEMBER,TEAM-A,,2026-01-01,,ACTIVE,true,2026-01-01,,2026-01-01,\n";
+                + "EMP001,Alex,Example,alex@example.com,MEMBER,TEAM-A,,2026-01-01,,ACTIVE,true,2026-01-01,,,\n";
     }
 
     @Transactional(readOnly = true)
@@ -358,9 +384,10 @@ public class OrganizationService {
                 errors.add("employment_end_date must not precede employment_start_date");
             }
 
+            boolean excludedRole = "ADMIN".equals(role) || "MANAGER".equals(role);
             boolean rotationEligible;
             if (rotationEligibleRaw.isBlank()) {
-                rotationEligible = "ACTIVE".equals(normalizedStatus) && !"ADMIN".equals(role);
+                rotationEligible = "ACTIVE".equals(normalizedStatus) && !excludedRole;
             } else {
                 String normRot = rotationEligibleRaw.trim().toLowerCase(Locale.ROOT);
                 if (Set.of("true", "yes", "1", "y").contains(normRot)) {
@@ -372,8 +399,8 @@ public class OrganizationService {
                     errors.add("rotation_eligible must be true or false");
                 }
             }
-            if (rotationEligible && "ADMIN".equals(role)) {
-                errors.add("ADMIN role cannot be rotation_eligible=true");
+            if (rotationEligible && excludedRole) {
+                errors.add(role + " role cannot be rotation_eligible=true");
                 rotationEligible = false;
             }
             if (rotationEligible && "INACTIVE".equals(normalizedStatus)) {
@@ -400,7 +427,8 @@ public class OrganizationService {
             }
 
             LocalDate membershipStart = null;
-            if (!membershipStartRaw.isBlank()) {
+            boolean explicitMembershipStart = !membershipStartRaw.isBlank();
+            if (explicitMembershipStart) {
                 try { membershipStart = LocalDate.parse(membershipStartRaw); }
                 catch (DateTimeParseException exception) { errors.add("team_membership_start_date must be YYYY-MM-DD"); }
             } else {
@@ -424,7 +452,21 @@ public class OrganizationService {
                     Team team = teamsByCode.get(teamCode.toUpperCase(Locale.ROOT));
                     if (team == null || team.getStatus() != Team.Status.ACTIVE) {
                         errors.add("team_code references an unknown or inactive team");
-                    } else teamId = team.getId();
+                    } else {
+                        teamId = team.getId();
+                        if (team.getValidFrom() != null && membershipStart != null && membershipStart.isBefore(team.getValidFrom())) {
+                            if (explicitMembershipStart) {
+                                errors.add("team_membership_start_date (" + membershipStart + ") is before team "
+                                        + team.getCode() + " effective start date (" + team.getValidFrom()
+                                        + "). Leave blank to align automatically.");
+                            } else {
+                                membershipStart = team.getValidFrom();
+                            }
+                        }
+                        if (team.getValidTo() != null && (membershipEnd == null || membershipEnd.isAfter(team.getValidTo()))) {
+                            membershipEnd = team.getValidTo();
+                        }
+                    }
                 }
             }
             List<Long> leadTeamIds = new ArrayList<>();
@@ -435,7 +477,21 @@ public class OrganizationService {
                         Team team = teamsByCode.get(leadCode.trim().toUpperCase(Locale.ROOT));
                         if (team == null || team.getStatus() != Team.Status.ACTIVE) {
                             errors.add("Unknown or inactive Team Lead team: " + leadCode.trim());
-                        } else leadTeamIds.add(team.getId());
+                        } else {
+                            leadTeamIds.add(team.getId());
+                            if (team.getValidFrom() != null && membershipStart != null && membershipStart.isBefore(team.getValidFrom())) {
+                                if (explicitMembershipStart) {
+                                    errors.add("team_membership_start_date (" + membershipStart + ") is before team "
+                                            + team.getCode() + " effective start date (" + team.getValidFrom()
+                                            + "). Leave blank to align automatically.");
+                                } else {
+                                    membershipStart = team.getValidFrom();
+                                }
+                            }
+                            if (team.getValidTo() != null && (membershipEnd == null || membershipEnd.isAfter(team.getValidTo()))) {
+                                membershipEnd = team.getValidTo();
+                            }
+                        }
                     }
                 }
             }
@@ -447,10 +503,10 @@ public class OrganizationService {
                 if (!seenEmails.add(email.toLowerCase(Locale.ROOT))) errors.add("Duplicate email in CSV");
             }
 
-            boolean assignable = errors.isEmpty() && "ACTIVE".equals(normalizedStatus) && rotationEligible && !"ADMIN".equals(role);
+            boolean assignable = errors.isEmpty() && "ACTIVE".equals(normalizedStatus) && rotationEligible && !excludedRole;
             String eligibilityReason;
-            if ("ADMIN".equals(role)) {
-                eligibilityReason = "Excluded: ADMIN accounts cannot be assigned to holiday support rotation.";
+            if (excludedRole) {
+                eligibilityReason = "Excluded: " + role + " accounts cannot be assigned to holiday support rotation.";
             } else if (!"ACTIVE".equals(normalizedStatus)) {
                 eligibilityReason = "Excluded: employment status is INACTIVE.";
             } else if (!rotationEligible) {

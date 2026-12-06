@@ -480,6 +480,11 @@ export async function renderHolidayDetailPage({ container, params, query, naviga
   }
   const isRotationEligibleOnDate = (employee, dateStr) => {
     if (!employee || employee.active === false) return false;
+    const roleUpper = String(employee.roleCode || employee.role || '').toUpperCase();
+    const rolesUpper = Array.isArray(employee.roles) ? employee.roles.map((r) => String(r).toUpperCase()) : [];
+    if (roleUpper === 'ADMIN' || roleUpper === 'MANAGER' || rolesUpper.includes('ADMIN') || rolesUpper.includes('MANAGER')) {
+      return false;
+    }
     if (!employee.rotationEligibleFrom) return false;
     if (dateStr) {
       if (employee.rotationEligibleFrom > dateStr) return false;

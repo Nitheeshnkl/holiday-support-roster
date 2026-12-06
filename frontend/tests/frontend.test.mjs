@@ -1005,4 +1005,8 @@ test('final refinement regressions: recurring period confirmation, Why assigned?
   const orgSource = fs.readFileSync(path.join(frontendRoot, 'js/features/organization/organization-pages.js'), 'utf8');
   assert.match(orgSource, /rotationEligible/);
   assert.match(orgSource, /manualAssignmentEligible/);
+  assert.match(orgSource, /Row-level import failures/);
+  assert.match(rosterSource, /rosterPeriodId == null/);
+  assert.match(rosterSource, /created\.periodCode/);
+  assert.match(holSource, /roleUpper === 'ADMIN' \|\| roleUpper === 'MANAGER'/);
 });

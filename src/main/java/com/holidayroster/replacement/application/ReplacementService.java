@@ -559,7 +559,7 @@ public class ReplacementService {
             String exclusion = null;
             if (adminExcluded) {
                 eligible = false;
-                exclusion = "Administrators are excluded from Primary and Standby duty.";
+                exclusion = "Administrators and Managers are excluded from Primary and Standby duty.";
             } else if (!withinEmployment || !employee.isRotationEligibleOn(holidayDate)) {
                 eligible = false;
                 exclusion = "Employee is not active and rotation-eligible on the holiday date.";
@@ -751,7 +751,7 @@ public class ReplacementService {
                 join user_role_assignment ura on ura.user_account_id = ua.id
                 join app_role r on r.id = ura.role_id
                 where ua.employee_id = ?
-                  and r.role_code = 'ADMIN'
+                  and r.role_code in ('ADMIN', 'MANAGER')
                   and ura.valid_from <= ?
                   and (ura.valid_to is null or ura.valid_to >= ?)
                 """, Integer.class, employeeId, java.sql.Date.valueOf(date), java.sql.Date.valueOf(date));

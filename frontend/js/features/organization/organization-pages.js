@@ -174,6 +174,17 @@ export async function renderEmployeeListPage({ container, navigate, signal }) {
           title: 'Employee import complete',
           message: `Created: ${result.createdCount} · Skipped: ${result.skippedCount} · Failed: ${result.failedCount}`,
         }));
+        if (Array.isArray(result.errors) && result.errors.length) {
+          previewHost.appendChild(createDataTable({
+            caption: 'Row-level import failures',
+            columns: [
+              { key: 'rowNumber', label: 'Row' },
+              { key: 'employeeCode', label: 'Employee code' },
+              { key: 'message', label: 'Failure reason' },
+            ],
+            rows: result.errors,
+          }));
+        }
         await load();
       } catch (err) {
         previewHost.appendChild(createAlert({ variant: 'error', title: 'Import failed', message: err.message, correlationId: err.correlationId }));

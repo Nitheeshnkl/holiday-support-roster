@@ -38,9 +38,16 @@ public class HolidayController {
             @RequestParam(defaultValue = "25") @Min(1) @Max(100) int pageSize,
             Authentication authentication) {
         Page<Holiday> result = service.list(fromDate, toDate, page, pageSize, authentication);
+        java.util.Map<Long, CalendarService.PeriodLink> links = service.linkedRosterPeriods(
+                result.getContent().stream().map(Holiday::getId).toList());
         return new HolidayList(result.getContent().stream()
-                .map(holiday -> HolidayView.from(holiday,
-                        service.assignedEmployeeNames(holiday.getId(), authentication)))
+                .map(holiday -> {
+                    CalendarService.PeriodLink link = links.get(holiday.getId());
+                    return HolidayView.from(holiday,
+                            service.assignedEmployeeNames(holiday.getId(), authentication),
+                            link == null ? null : link.rosterPeriodId(),
+                            link == null ? null : link.rosterPeriodCode());
+                })
                 .toList(), PageMeta.from(result));
     }
 
@@ -171,14 +178,22 @@ public class HolidayController {
             LocalDateTime dutyWindowEnd,
             String status,
             java.util.List<String> assignedEmployeeNames,
-            long rowVersion) {
+            long rowVersion,
+            Long rosterPeriodId,
+            String rosterPeriodCode) {
         static HolidayView from(Holiday holiday, java.util.List<String> assignedEmployeeNames) {
+            return from(holiday, assignedEmployeeNames, null, null);
+        }
+
+        static HolidayView from(Holiday holiday, java.util.List<String> assignedEmployeeNames,
+                                Long rosterPeriodId, String rosterPeriodCode) {
             return new HolidayView(holiday.getId(), holiday.getName(), holiday.getDescription(),
                     holiday.getCategory(), holiday.getHolidayDate(),
                     com.holidayroster.calendar.application.RecurringHolidayPolicy.classification(holiday.getHolidayDate()),
                     holiday.getPrimaryCount(),
                     holiday.getStandbyCount(), holiday.getDutyWindowStart(), holiday.getDutyWindowEnd(),
-                    holiday.getStatus().name(), assignedEmployeeNames, holiday.getRowVersion());
+                    holiday.getStatus().name(), assignedEmployeeNames, holiday.getRowVersion(),
+                    rosterPeriodId, rosterPeriodCode);
         }
     }
 

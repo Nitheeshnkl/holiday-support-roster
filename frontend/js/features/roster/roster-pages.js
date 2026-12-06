@@ -61,11 +61,11 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
       el(
         'div',
         { className: 'form-grid' },
-        createField({ name: 'periodCode', label: 'Period code', required: true, maxlength: 40 }),
         createField({ name: 'periodName', label: 'Period name', required: true, maxlength: 120 }),
         createField({ name: 'startDate', label: 'Start date', type: 'date', required: true }),
         createField({ name: 'endDate', label: 'End date', type: 'date', required: true })
       ),
+      el('p', { className: 'muted' }, 'Period code is generated automatically (for example, RP-202701-001).'),
       holidaySelectionHost,
       el('div', { className: 'cluster' }, submitBtn)
     );
@@ -87,7 +87,9 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
         ]);
         if (signal?.aborted) return;
         clear(holidaySelectionHost);
-        const active = (res?.items || []).filter((h) => (h.status || 'ACTIVE') === 'ACTIVE');
+        const activeAll = (res?.items || []).filter((h) => (h.status || 'ACTIVE') === 'ACTIVE');
+        const alreadyAssigned = activeAll.filter((h) => h.rosterPeriodId != null);
+        const active = activeAll.filter((h) => h.rosterPeriodId == null);
         const inactive = (res?.items || []).filter((h) => (h.status || 'ACTIVE') !== 'ACTIVE');
         const configuredDates = new Set((res?.items || []).map((h) => h.holidayDate));
         const recurringLabel = (classification) => {
@@ -103,8 +105,12 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
           holidaySelectionHost.appendChild(
             createAlert({
               variant: 'warning',
-              title: 'No active holidays or recurring weekends in this date range',
-              message: 'Add or import active holidays for these dates before creating the roster period.',
+              title: alreadyAssigned.length
+                ? 'All active holidays in this range are already linked to another period'
+                : 'No unassigned holidays or recurring weekends in this date range',
+              message: alreadyAssigned.length
+                ? `${alreadyAssigned.length} holiday(s) in this range are already assigned to an existing roster period.`
+                : 'Add or import active holidays for these dates before creating the roster period.',
               actionLabel: 'Configure holiday',
               onAction: () => navigate('/holidays/new'),
             })
@@ -118,11 +124,11 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
             id: h.id,
             date: h.holidayDate,
             holidayType: h.name || h.category || 'Configured holiday',
-            source: 'Configured holiday',
+            source: 'Configured holiday (Unassigned)',
             assignmentStatus:
               Array.isArray(h.assignedEmployeeNames) && h.assignedEmployeeNames.length
                 ? `Assigned (${h.assignedEmployeeNames.filter(Boolean).join(', ')})`
-                : `Pending (Primary ${h.primaryCount ?? 1}, Standby ${h.standbyCount ?? 1})`,
+                : `Unassigned (Primary ${h.primaryCount ?? 1}, Standby ${h.standbyCount ?? 1})`,
           })),
           ...recurringOnly.map((r) => ({
             kind: 'RECURRING',
@@ -137,12 +143,15 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
 
         safeAppend(
           holidaySelectionHost,
-          el('h3', {}, `Confirm holidays for this period (${rows.length} total)`),
+          el('h3', {}, `Confirm holidays for this period (${rows.length} eligible unassigned)`),
           el(
             'p',
             { className: 'muted' },
-            `Source summary: ${active.length} configured holiday(s), ${recurringOnly.length} recurring rule date(s) (Sundays, 2nd & 4th Saturdays; overlapping dates deduplicated).`
+            `Source summary: ${active.length} unassigned configured holiday(s), ${recurringOnly.length} recurring rule date(s) (Sundays, 2nd & 4th Saturdays; overlapping dates deduplicated).`
           ),
+          alreadyAssigned.length
+            ? el('p', { className: 'muted' }, `${alreadyAssigned.length} holiday(s) in this range are already linked to another roster period and excluded.`)
+            : null,
           createDataTable({
             caption: 'Holidays and recurring weekends in period',
             columns: [
@@ -215,7 +224,6 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
         submitBtn.disabled = true;
         try {
           const created = await rosterApi.createRosterPeriod({
-            periodCode: String(fd.get('periodCode') || '').trim(),
             periodName: String(fd.get('periodName') || '').trim(),
             startDate: String(fd.get('startDate')),
             endDate: String(fd.get('endDate')),
@@ -225,8 +233,8 @@ export async function renderRosterPeriodsPage({ container, navigate, signal }) {
           const rec = await rosterApi.reconcileRosterPeriod(created.id).catch(() => null);
           showToast(
             rec?.publishedVersionNumber != null
-              ? `Roster period created and reconciled (v${rec.publishedVersionNumber} published).`
-              : 'Roster period created.',
+              ? `Roster period ${created.periodCode} created and reconciled (v${rec.publishedVersionNumber} published).`
+              : `Roster period ${created.periodCode} created.`,
             { variant: 'success' }
           );
           navigate(`/roster/${created.id}`);

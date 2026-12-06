@@ -21,6 +21,14 @@ public interface RosterPeriodRepository extends JpaRepository<RosterPeriod, Long
     boolean existsOverlappingPeriod(@Param("startDate") LocalDate startDate,
                                     @Param("endDate") LocalDate endDate);
 
+    @Query("""
+            select p from RosterPeriod p
+            where p.startDate <= :endDate and p.endDate >= :startDate
+            order by p.startDate asc, p.id asc
+            """)
+    java.util.List<RosterPeriod> findOverlappingPeriods(@Param("startDate") LocalDate startDate,
+                                                        @Param("endDate") LocalDate endDate);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from RosterPeriod p where p.id = :id")
     Optional<RosterPeriod> findByIdForUpdate(@Param("id") Long id);
