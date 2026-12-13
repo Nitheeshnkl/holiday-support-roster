@@ -18,7 +18,6 @@ import {
 } from './state/session-store.js';
 import { renderAppShell } from './components/shell.js';
 import { createAlert } from './components/alert.js';
-import { openOnboardingModal } from './features/onboarding/onboarding-panel.js';
 import {
   renderAccountSecurityPage,
   renderActivateAccountPage,
@@ -59,11 +58,6 @@ import {
   renderHandoverListPage,
 } from './features/handover/handover-pages.js';
 import { renderNotificationsPage } from './features/notifications/notifications-page.js';
-import {
-  renderHelpArticleDetailPage,
-  renderHelpCentrePage,
-  renderHelpManagePage,
-} from './features/help/help-pages.js';
 import { renderAuditPage } from './features/audit/audit-page.js';
 
 const APP_TITLE = 'Holiday Support Roster';
@@ -103,15 +97,11 @@ const ROUTES = [
   { path: '/replacements/new', title: 'Request replacement', check: () => hasPermission('REPLACEMENT.REQUEST_OWN'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Replacement requests', path: '/replacements' }, { label: 'Request replacement' }], render: renderCreateReplacementPage },
   { path: '/replacements/:requestId', title: 'Replacement detail', check: () => hasAnyPermission(['REPLACEMENT.READ', 'REPLACEMENT.REQUEST_OWN', 'REPLACEMENT.APPROVE']) || canApproveReplacements(), breadcrumbs: (p) => [{ label: 'Overview', path: '/' }, { label: 'Replacement requests', path: '/replacements' }, { label: `Request #${p.requestId}` }], render: renderReplacementDetailPage },
   { path: '/duty-history', title: 'Work History', check: () => hasPermission('DUTY.REPORT.READ') && (hasScope('ORG') || hasScope('TEAM')) && (hasRole('ADMIN') || hasRole('MANAGER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Work History' }], render: renderDutyHistoryPage },
-  { path: '/handover', title: 'Handover', check: () => hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE']) && (hasRole('TEAM_LEAD') || hasRole('MEMBER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Handover' }], render: renderHandoverListPage },
-  { path: '/handover/:handoverId', title: 'Handover detail', check: () => hasPermission('HANDOVER.READ') && (hasRole('TEAM_LEAD') || hasRole('MEMBER')), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Handover', path: '/handover' }, { label: 'Detail' }], render: renderHandoverDetailPage },
+  { path: '/handover', title: 'Handover', check: () => hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE']) && (hasRole('TEAM_LEAD') || hasRole('MEMBER')) && !hasRole('ADMIN') && !hasRole('MANAGER'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Handover' }], render: renderHandoverListPage },
+  { path: '/handover/:handoverId', title: 'Handover detail', check: () => hasPermission('HANDOVER.READ') && (hasRole('TEAM_LEAD') || hasRole('MEMBER')) && !hasRole('ADMIN') && !hasRole('MANAGER'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Handover', path: '/handover' }, { label: 'Detail' }], render: renderHandoverDetailPage },
 
 
   { path: '/notifications', title: 'Notifications', check: () => hasPermission('NOTIFICATION.READ'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Notifications' }], render: renderNotificationsPage },
-  { path: '/help', title: 'Help Centre', check: () => hasAnyPermission(['HELP.READ', 'HELP.MANAGE']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Help Centre' }], render: renderHelpCentrePage },
-  { path: '/help/manage/new', title: 'Create help article', check: () => hasPermission('HELP.MANAGE'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Help Centre', path: '/help' }, { label: 'New article' }], render: renderHelpManagePage },
-  { path: '/help/manage/:articleId/edit', title: 'Edit help article', check: () => hasPermission('HELP.MANAGE'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Help Centre', path: '/help' }, { label: 'Edit article' }], render: renderHelpManagePage },
-  { path: '/help/:articleId', title: 'Help article', check: () => hasAnyPermission(['HELP.READ', 'HELP.MANAGE']), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Help Centre', path: '/help' }, { label: 'Article' }], render: renderHelpArticleDetailPage },
 
   { path: '/audit', title: 'Audit Log', check: () => hasPermission('AUDIT.READ'), breadcrumbs: () => [{ label: 'Overview', path: '/' }, { label: 'Audit Log' }], render: renderAuditPage },
 ];
@@ -209,8 +199,6 @@ export async function startApplication(rootEl) {
             sidebarCollapsed = next;
           },
           onNavigate: router.navigate,
-          onOpenOnboarding: () =>
-            openOnboardingModal({ onboarding: getSnapshot().onboarding ?? session.onboarding }),
           onLogout: handleLogout,
           signal,
         });
@@ -277,8 +265,6 @@ export async function startApplication(rootEl) {
           sidebarCollapsed = next;
         },
         onNavigate: router.navigate,
-        onOpenOnboarding: () =>
-          openOnboardingModal({ onboarding: getSnapshot().onboarding ?? session.onboarding }),
         onLogout: handleLogout,
         signal,
       });
@@ -307,8 +293,6 @@ export async function startApplication(rootEl) {
         sidebarCollapsed = next;
       },
       onNavigate: router.navigate,
-      onOpenOnboarding: () =>
-        openOnboardingModal({ onboarding: getSnapshot().onboarding ?? session.onboarding }),
       onLogout: handleLogout,
       signal,
     });

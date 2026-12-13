@@ -68,6 +68,7 @@ public class HandoverService {
 
     @Transactional(readOnly = true)
     public Page<HandoverView> list(Long assignmentId, int page, int pageSize, Authentication actor) {
+        requireHandoverParticipantRole(actor);
         requireRead(actor);
         UserAccount account = account(actor);
         Page<HandoverReport> result;
@@ -90,6 +91,7 @@ public class HandoverService {
 
     @Transactional(readOnly = true)
     public HandoverView get(long reportId, Authentication actor) {
+        requireHandoverParticipantRole(actor);
         requireRead(actor);
         HandoverReport report = reports.findById(reportId)
                 .orElseThrow(() -> new OrganizationService.OrganizationNotFound("Handover report not found."));
@@ -102,6 +104,7 @@ public class HandoverService {
     @Transactional
     public HandoverView create(Long assignmentId, Long supersedesId, String summary,
                                List<ItemInput> itemInputs, Authentication actor) {
+        requireHandoverParticipantRole(actor);
         if (!authorization.hasPermission(actor, "HANDOVER.CREATE")) {
             throw new AccessDeniedException("Handover creation permission is required.");
         }
@@ -186,6 +189,15 @@ public class HandoverService {
         if (date == null) return false;
         return memberships.findEffectiveOn(date).stream()
                 .anyMatch(m -> m.getEmployeeId().equals(assignment.getEmployeeId()) && teamIds.contains(m.getTeamId()));
+    }
+
+    private void requireHandoverParticipantRole(Authentication actor) {
+        boolean allowed = (authorization.hasRole(actor, "TEAM_LEAD") || authorization.hasRole(actor, "MEMBER"))
+                && !authorization.hasRole(actor, "ADMIN")
+                && !authorization.hasRole(actor, "MANAGER");
+        if (!allowed) {
+            throw new AccessDeniedException("Handover access is restricted to Team Leads and Members.");
+        }
     }
 
     private void requireRead(Authentication actor) {

@@ -143,7 +143,7 @@ function createInitialState() {
         password: 'Approver#2026',
         employeeId: 104,
         displayName: 'Noah Brooks',
-        roles: ['MEMBER'],
+        roles: ['MANAGER'],
         permissions: [...APPROVER_PERMISSIONS],
         scopes: ['ORG', 'OWN'],
         active: true,
@@ -575,36 +575,6 @@ function createInitialState() {
         readAtUtc: null,
       },
     ],
-    helpCategories: [
-      { id: 1, name: 'Getting Started' },
-      { id: 2, name: 'Replacements & Standby' },
-    ],
-    helpArticles: [
-      {
-        id: 1,
-        title: 'How Replacement Approval & Recusal Work',
-        summary: 'Explains one-way replacement requests, scoped approval grants, and automatic recusal.',
-        categoryId: 2,
-        categoryName: 'Replacements & Standby',
-        visibleRoleCodes: ['ADMIN', 'TEAM_LEAD', 'MEMBER'],
-        publicationStatus: 'PUBLISHED',
-        versionNumber: 1,
-        publishedAtUtc: '2026-11-01T08:00:00Z',
-        content: '# Replacement Workflow\n\n- Submitting an unavailability request keeps your published assignment active until an unconflicted Manager approves.\n- Requesters, affected assignees, and listed candidates are automatically recused from deciding.',
-      },
-      {
-        id: 2,
-        title: 'Roster Drafts vs Published Versions',
-        summary: 'Drafts are provisional; only published Primary slots count toward official workload.',
-        categoryId: 1,
-        categoryName: 'Getting Started',
-        visibleRoleCodes: ['ADMIN', 'TEAM_LEAD', 'MEMBER'],
-        publicationStatus: 'PUBLISHED',
-        versionNumber: 1,
-        publishedAtUtc: '2026-11-01T08:00:00Z',
-        content: '# Drafts vs Published\n\n- Draft versions never alter official Primary credit.\n- Post-publication edits require a reasoned Roster Revision and a separate publisher.',
-      },
-    ],
     auditEvents: [
       {
         id: 1,
@@ -621,7 +591,6 @@ function createInitialState() {
         correlationId: 'mock-corr-001',
       },
     ],
-    onboardingByAccount: {},
   };
 }
 
@@ -797,169 +766,6 @@ function hasUnavailableOverlapOnDate(employeeId, holidayDate) {
   );
 }
 
-function getRoleWalkthroughSpec(roleCode) {
-  if (roleCode === 'ADMIN') {
-    return {
-      walkthroughId: 1,
-      roleCode: 'ADMIN',
-      title: 'Administrator Setup & Publishing Tour',
-      description: 'Walk through people & teams, holiday staffing setup, draft generation, publishing, and audit governance.',
-      steps: [
-        {
-          stepNumber: 1,
-          title: 'Manage people, teams, and invitations',
-          instructionText: 'Review employee employment dates, rotation eligibility windows, team memberships, and pending account invitations.',
-          contextKey: 'nav-employees',
-        },
-        {
-          stepNumber: 2,
-          title: 'Configure holidays and explicit staffing counts',
-          instructionText: 'Set exact Primary and Standby staffing counts for each holiday before generating a draft schedule.',
-          contextKey: 'nav-holidays',
-        },
-        {
-          stepNumber: 3,
-          title: 'Inspect team availability',
-          instructionText: 'Availability declarations apply immediately to future planning and never overwrite published assignments.',
-          contextKey: 'nav-availability',
-        },
-        {
-          stepNumber: 4,
-          title: 'Generate and review a draft schedule',
-          instructionText: 'Use Schedules to generate a provisional draft, inspect fairness explanations, and resolve any staffing gaps.',
-          contextKey: 'nav-roster',
-        },
-        {
-          stepNumber: 5,
-          title: 'Visualize coverage on the Schedule Calendar',
-          instructionText: 'Switch across Month, Week, Day, Agenda, and Team Grid views to verify coverage and inspect individual shifts.',
-          contextKey: 'nav-calendar',
-        },
-        {
-          stepNumber: 6,
-          title: 'Administer scoped approval authority',
-          instructionText: 'Grant or revoke time-bounded replacement approval authority; self-granting is strictly prohibited.',
-          contextKey: 'nav-authority',
-        },
-        {
-          stepNumber: 7,
-          title: 'Review audit events and notifications',
-          instructionText: 'Track roster publications, reasoned revisions, and operational decisions from the Audit Log and header notifications.',
-          contextKey: 'nav-audit',
-        },
-      ],
-    };
-  }
-
-  if (roleCode === 'TEAM_LEAD') {
-    return {
-      walkthroughId: 2,
-      roleCode: 'TEAM_LEAD',
-      title: 'Team Lead Coordination Tour',
-      description: 'Coordinate team schedules, review availability, monitor replacement requests, and read shift notes.',
-      steps: [
-        {
-          stepNumber: 1,
-          title: 'Monitor your team overview',
-          instructionText: 'Your Overview surfaces upcoming holidays, active team schedules, and pending replacement requests in your team scope.',
-          contextKey: 'nav-overview',
-        },
-        {
-          stepNumber: 2,
-          title: 'Check team coverage on the Schedule Calendar',
-          instructionText: 'Use the Team Grid and Week views to spot Primary, Standby, and unavailability conflicts across your team.',
-          contextKey: 'nav-calendar',
-        },
-        {
-          stepNumber: 3,
-          title: 'Coordinate team availability',
-          instructionText: 'Review upcoming unavailability declarations early so planning drafts reflect accurate availability.',
-          contextKey: 'nav-availability',
-        },
-        {
-          stepNumber: 4,
-          title: 'Follow replacement requests',
-          instructionText: 'Track one-way replacement requests for your team; approval decisions require an active approval grant and no conflict.',
-          contextKey: 'nav-replacements',
-        },
-        {
-          stepNumber: 5,
-          title: 'Review shift handover notes',
-          instructionText: 'Read operational handover notes and addendums before and after holiday coverage windows.',
-          contextKey: 'nav-handover',
-        },
-      ],
-    };
-  }
-
-  return {
-    walkthroughId: 3,
-    roleCode: 'MEMBER',
-    title: 'Team Member Holiday Roster Tour',
-    description: 'Learn how to manage your availability, inspect published shifts, request replacements, and check handover notes.',
-    steps: [
-      {
-        stepNumber: 1,
-        title: 'View your schedule on the Calendar',
-        instructionText: 'Inspect your published Primary shifts, Standby designations, and upcoming holidays in Month, Week, Day, or Agenda view.',
-        contextKey: 'nav-calendar',
-      },
-      {
-        stepNumber: 2,
-        title: 'Declare your holiday availability',
-        instructionText: 'Record unavailable or available dates for future planning. Changes never alter already-published shifts automatically.',
-        contextKey: 'nav-availability',
-      },
-      {
-        stepNumber: 3,
-        title: 'Submit a one-way replacement request',
-        instructionText: 'If you cannot cover a published shift, report unavailability—your shift remains yours until a Manager approves a replacement.',
-        contextKey: 'nav-replacements',
-      },
-      {
-        stepNumber: 4,
-        title: 'Understand Backup & Standby',
-        instructionText: 'Standby is backup readiness only; it adds zero Primary workload credit unless formally activated after approval.',
-        contextKey: 'nav-standby',
-      },
-      {
-        stepNumber: 5,
-        title: 'Read and share shift notes',
-        instructionText: 'Review runbooks and escalation details in Shift Notes before a holiday shift begins.',
-        contextKey: 'nav-handover',
-      },
-      {
-        stepNumber: 6,
-        title: 'Stay updated with notifications',
-        instructionText: 'Open the header notification bell anytime to jump directly to schedule publications or request updates.',
-        contextKey: 'header-notifications',
-      },
-    ],
-  };
-}
-
-function buildOnboardingForAccount(account) {
-  if (!state.onboardingByAccount[account.id]) {
-    const primaryRole = account.roles[0] || 'MEMBER';
-    const spec = getRoleWalkthroughSpec(primaryRole);
-    state.onboardingByAccount[account.id] = {
-      walkthroughs: [
-        {
-          walkthroughId: spec.walkthroughId,
-          roleCode: spec.roleCode,
-          title: spec.title,
-          description: spec.description,
-          versionNumber: 1,
-          status: 'NOT_STARTED',
-          currentStep: 0,
-          steps: spec.steps,
-        },
-      ],
-    };
-  }
-  return clone(state.onboardingByAccount[account.id]);
-}
-
 function buildSessionPayload(account) {
   return {
     user: {
@@ -972,7 +778,6 @@ function buildSessionPayload(account) {
       scopes: [...account.scopes],
     },
     csrfToken: state.csrfToken,
-    onboarding: buildOnboardingForAccount(account),
   };
 }
 
@@ -1180,23 +985,6 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
     account.password = nextPw;
     state.csrfToken = `mock-csrf-${nextId()}`;
     return makeResponse(204, null);
-  }
-
-  // --- ONBOARDING ---
-  if (method === 'GET' && path === '/onboarding/progress') {
-    return makeResponse(200, buildOnboardingForAccount(account));
-  }
-
-  if ((method === 'PATCH' || method === 'PUT') && path === '/onboarding/progress') {
-    const current = buildOnboardingForAccount(account);
-    const target = state.onboardingByAccount[account.id]?.walkthroughs?.find(
-      (w) => w.walkthroughId === Number(body?.walkthroughId)
-    );
-    if (target) {
-      target.currentStep = Number(body?.currentStep ?? target.currentStep);
-      if (body?.status) target.status = body.status;
-    }
-    return makeResponse(200, buildOnboardingForAccount(account) || current);
   }
 
   // --- EMPLOYEES ---
@@ -2045,8 +1833,15 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
     return saveIdempotent(201, clone(created));
   }
 
+  const isManagerApproverRole = (acc) =>
+    acc.roles.includes('MANAGER') &&
+    !acc.roles.includes('ADMIN') &&
+    !acc.roles.includes('TEAM_LEAD') &&
+    !acc.roles.includes('MEMBER');
+
   m = path.match(/^\/replacement-requests\/(\d+)\/candidates$/);
   if (m && method === 'GET') {
+    if (!isManagerApproverRole(account)) return makeError(403, 'FORBIDDEN', 'Only Managers may view replacement candidates.');
     if (!hasPerm(account, 'REPLACEMENT.APPROVE')) return makeError(403, 'FORBIDDEN', 'REPLACEMENT.APPROVE required.');
     const req = state.replacementRequests.find((r) => r.id === Number(m[1]));
     if (!req) return makeError(404, 'NOT_FOUND', 'Replacement request not found.');
@@ -2081,6 +1876,7 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
 
   m = path.match(/^\/replacement-requests\/(\d+)\/decision$/);
   if (m && method === 'POST') {
+    if (!isManagerApproverRole(account)) return makeError(403, 'FORBIDDEN', 'Only Managers may approve or reject replacement requests.');
     if (!hasPerm(account, 'REPLACEMENT.APPROVE')) return makeError(403, 'FORBIDDEN', 'REPLACEMENT.APPROVE required.');
     const req = state.replacementRequests.find((r) => r.id === Number(m[1]));
     if (!req) return makeError(404, 'NOT_FOUND', 'Replacement request not found.');
@@ -2214,7 +2010,13 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
   }
 
   // --- HANDOVER ---
+  const canUseHandoverRole = (acc) =>
+    (acc.roles.includes('TEAM_LEAD') || acc.roles.includes('MEMBER')) &&
+    !acc.roles.includes('ADMIN') &&
+    !acc.roles.includes('MANAGER');
+
   if (method === 'GET' && path === '/handover-reports') {
+    if (!canUseHandoverRole(account)) return makeError(403, 'FORBIDDEN', 'Handover access is restricted to Team Leads and Members.');
     if (!hasAnyPerm(account, ['HANDOVER.READ', 'HANDOVER.CREATE'])) return makeError(403, 'FORBIDDEN', 'HANDOVER.READ required.');
     let items = state.handoverReports;
     if (query?.assignmentId) items = items.filter((h) => h.assignmentId === Number(query.assignmentId));
@@ -2222,6 +2024,7 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
   }
 
   if (method === 'POST' && path === '/handover-reports') {
+    if (!canUseHandoverRole(account)) return makeError(403, 'FORBIDDEN', 'Handover access is restricted to Team Leads and Members.');
     if (!hasPerm(account, 'HANDOVER.CREATE')) return makeError(403, 'FORBIDDEN', 'HANDOVER.CREATE required.');
     const created = {
       id: nextId(),
@@ -2242,6 +2045,7 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
 
   m = path.match(/^\/handover-reports\/(\d+)$/);
   if (m && method === 'GET') {
+    if (!canUseHandoverRole(account)) return makeError(403, 'FORBIDDEN', 'Handover access is restricted to Team Leads and Members.');
     if (!hasPerm(account, 'HANDOVER.READ')) return makeError(403, 'FORBIDDEN', 'HANDOVER.READ required.');
     const report = state.handoverReports.find((h) => h.id === Number(m[1]));
     if (!report) return makeError(404, 'NOT_FOUND', 'Handover report not found.');
@@ -2268,81 +2072,6 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
     if (!notif) return makeError(404, 'NOT_FOUND', 'Notification not found.');
     notif.readAtUtc = notif.readAtUtc || nowUtc();
     return makeResponse(204, null);
-  }
-
-  // --- HELP ---
-  if (method === 'GET' && path === '/help/articles') {
-    if (!hasAnyPerm(account, ['HELP.READ', 'HELP.MANAGE'])) return makeError(403, 'FORBIDDEN', 'HELP.READ required.');
-    let items = state.helpArticles;
-    if (!hasPerm(account, 'HELP.MANAGE')) {
-      items = items.filter(
-        (a) =>
-          a.publicationStatus === 'PUBLISHED' &&
-          a.visibleRoleCodes.some((r) => account.roles.includes(r))
-      );
-    }
-    if (query?.categoryId) items = items.filter((a) => String(a.categoryId) === String(query.categoryId));
-    if (query?.q) {
-      const q = String(query.q).toLowerCase();
-      items = items.filter(
-        (a) =>
-          a.title.toLowerCase().includes(q) ||
-          (a.summary || '').toLowerCase().includes(q) ||
-          a.content.toLowerCase().includes(q)
-      );
-    }
-    const paged = paginate(items, query);
-    paged.categories = clone(state.helpCategories);
-    return makeResponse(200, paged);
-  }
-
-  if (method === 'POST' && path === '/help/articles') {
-    if (!hasPerm(account, 'HELP.MANAGE')) return makeError(403, 'FORBIDDEN', 'HELP.MANAGE required.');
-    const cat = state.helpCategories.find((c) => c.id === Number(body.categoryId));
-    const created = {
-      id: nextId(),
-      title: String(body.title),
-      summary: String(body.summary || ''),
-      categoryId: Number(body.categoryId),
-      categoryName: cat?.name || 'General',
-      visibleRoleCodes: [...body.visibleRoleCodes],
-      content: String(body.content),
-      publicationStatus: body.publicationStatus,
-      versionNumber: 1,
-      publishedAtUtc: body.publicationStatus === 'PUBLISHED' ? nowUtc() : null,
-    };
-    state.helpArticles.unshift(created);
-    recordAudit(account, 'HELP_ARTICLE_CREATED', 'HELP_ARTICLE', created.id);
-    return makeResponse(201, clone(created));
-  }
-
-  m = path.match(/^\/help\/articles\/(\d+)$/);
-  if (m) {
-    const article = state.helpArticles.find((a) => a.id === Number(m[1]));
-    if (!article) return makeError(404, 'NOT_FOUND', 'Help article not found.');
-    if (method === 'GET') {
-      if (!hasAnyPerm(account, ['HELP.READ', 'HELP.MANAGE'])) return makeError(403, 'FORBIDDEN', 'HELP.READ required.');
-      return makeResponse(200, clone(article));
-    }
-    if (method === 'PATCH') {
-      if (!hasPerm(account, 'HELP.MANAGE')) return makeError(403, 'FORBIDDEN', 'HELP.MANAGE required.');
-      const cat = state.helpCategories.find((c) => c.id === Number(body.categoryId));
-      Object.assign(article, {
-        title: body.title ?? article.title,
-        summary: body.summary ?? article.summary,
-        categoryId: body.categoryId ?? article.categoryId,
-        categoryName: cat?.name || article.categoryName,
-        visibleRoleCodes: body.visibleRoleCodes ?? article.visibleRoleCodes,
-        content: body.content ?? article.content,
-        publicationStatus: body.publicationStatus ?? article.publicationStatus,
-        versionNumber: article.versionNumber + 1,
-      });
-      if (article.publicationStatus === 'PUBLISHED' && !article.publishedAtUtc) {
-        article.publishedAtUtc = nowUtc();
-      }
-      recordAudit(account, 'HELP_ARTICLE_UPDATED', 'HELP_ARTICLE', article.id);
-      return makeResponse(200, clone(article));
-    }
   }
 
   // --- AUDIT ---

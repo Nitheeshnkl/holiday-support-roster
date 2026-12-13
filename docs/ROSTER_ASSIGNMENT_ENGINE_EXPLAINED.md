@@ -1,70 +1,110 @@
 # Holiday Support Roster — Assignment Engine Explained
 
-**Audience:** Managers, Team Leads, Administrators, and Engineers  
 **Algorithm Version:** `deterministic-branch-bound-1` (`POLICY_VERSION = 1`)
+**Primary Code:** `SchedulingOrchestrator.java`, `RosterService.java`, `RecurringHolidayPolicy.java`
 
 ---
 
-## 1. How a Holiday Becomes Part of a Roster Period
+## 1. Simple Overview
 
-1. **Configured Holidays:** Holidays created via `/holidays/new` or CSV bulk import are stored in `holiday` with `status = ACTIVE`, `primary_count`, and `standby_count`.
-2. **Recurring Weekends:** Under `RecurringHolidayPolicy`, every **Sunday**, **2nd Saturday**, and **4th Saturday** is a recurring non-working day.
-   - When creating a Roster Period in `/roster`, **"Confirm holidays for this period"** automatically resolves both configured holidays and recurring weekend dates in `[startDate, endDate]`.
-   - Overlapping dates are deduplicated so no duplicate `holiday` rows are created.
-   - Confirmed dates are linked to the period in `roster_period_holiday`.
-3. **Automatic Refresh on Holiday Changes:** Creating or editing a holiday triggers `SchedulingOrchestrator.reconcile`, which refreshes all non-`CLOSED` roster periods covering that date.
+Think of the assignment engine as a fair, deterministic scheduler that fills **Primary** and **Standby** support slots for every holiday in a roster period:
 
----
-
-## 2. How Eligible Employees Are Identified
-
-For every holiday date `D`, `RosterService` includes an employee only if **all** of the following hold:
-
-1. **Active Employment:** `employee.status == ACTIVE`, `employment_start_date <= D` (or null), and `employment_end_date >= D` (or null).
-2. **Rotation Eligibility:** `employee.rotation_eligible_from != null` and `D` falls within `[rotation_eligible_from, rotation_eligible_to]` (or open-ended).
-3. **Non-Admin Policy:** Employees whose `user_account` holds an active `ADMIN` role assignment on date `D` are excluded from holiday support rotation.
-4. **Approved Availability Check:** Employees with an `APPROVED` or `ACTIVE` `UNAVAILABLE` record in `availability_record` covering date `D` are excluded.
-5. **Single-Slot-Per-Holiday Rule:** An employee cannot occupy more than one slot (neither two `PRIMARY` slots, two `STANDBY` slots, nor `PRIMARY + STANDBY`) on the same holiday.
-
-*Note on Team Membership:* Active `team_membership` on date `D` is recorded on each candidate (`teamId`) to favor same-team pairing when multiple `PRIMARY` slots exist, rather than restricting cross-team coverage.
+- First, it removes anyone who **cannot** work on that date (inactive employees, employees outside their employment or rotation dates, `ADMIN` and `MANAGER` accounts, employees with approved `UNAVAILABLE` declarations, and anyone already assigned to another slot on that same holiday).
+- Next, it chooses from the remaining eligible employees so that **Primary** slots are filled first, total coverage is maximized, and **no single employee accumulates disproportionately more historical Primary duties** than anyone else.
+- If two choices are equally fair, it prefers keeping Primary pairs on the same holiday in the same team, then prefers employees who have gone the longest without a Primary duty, and finally breaks ties deterministically using a `SHA-256` hash of the inputs.
 
 ---
 
-## 3. How `PRIMARY` and `STANDBY` Are Selected
+## 2. Execution Flow
 
-The engine runs a **deterministic branch-and-bound search** (`RosterService.Allocator`, capped at `25,000` nodes / `1,500 ms`) across all slots (`PRIMARY 1..N`, then `STANDBY 1..M`) ordered by holiday date ascending. Candidate solutions are ranked strictly in this priority order:
-
-1. **Maximize `PRIMARY` Coverage:** Fill as many `PRIMARY` slots as possible.
-2. **Maximize Total Coverage:** Fill as many `PRIMARY + STANDBY` slots as possible.
-3. **Fairness (Min-Max `PRIMARY` Credits):** Minimize the descending vector of total `PRIMARY` credits (`historical published PRIMARY credits + new PRIMARY credits in this run`) across all eligible employees. *`STANDBY` duties do not add `PRIMARY` credits.*
-4. **Same-Team Pairing:** Maximize the number of `PRIMARY` pairs on the same holiday that share a non-null `teamId`.
-5. **Recency:** Maximize the days since each selected employee's last published `PRIMARY` duty (employees with no prior `PRIMARY` duty receive highest recency priority).
-6. **Deterministic Tie-Breaker:** Lexicographical comparison of `SHA-256(inputFingerprint + slot + employeeCode)` so identical inputs always produce the exact same roster.
-
----
-
-## 4. How Existing Assignments Are Preserved & Reconciled
-
-When **Reconcile Existing Holidays** (`POST /api/v2/roster-periods/{periodId}/reconcile`) runs on a non-`CLOSED` period:
-
-1. Missing `roster_period_holiday` links for `ACTIVE` holidays in `[startDate, endDate]` are inserted (`INSERT IGNORE`).
-2. For the latest `PUBLISHED` version of that period, any holiday whose existing `PRIMARY` and `STANDBY` assignees are all still eligible and available — and meet `primary_count` and `standby_count` — has its assignments **preserved verbatim**.
-3. Only holidays with missing or invalidated slots are re-solved using the assignment engine.
-4. If all slots are filled with zero staffing gaps, the new version is immediately **published** (`PUBLISHED`). If any staffing gap remains, the draft is saved (`INCOMPLETE_STAFFING_GAP`) and publication is blocked.
+```mermaid
+flowchart TD
+    A["Trigger: Holiday Change / Period Create / Reconcile"] --> B["SchedulingOrchestrator.reconcile / RosterService.reconcileExistingHolidays"]
+    B --> C["syncRecurringHolidaysForPeriod (Sun, 2nd Sat, 4th Sat)"]
+    C --> D["RosterService.generate (Lock period, load active holidays)"]
+    D --> E["Candidate Discovery & validateEligibility (Active, Dates, Rotation, Not ADMIN/MANAGER)"]
+    E --> F["Availability Filter (Exclude APPROVED/ACTIVE UNAVAILABLE)"]
+    F --> G["Load Historical PRIMARY Credits & Last PRIMARY Dates"]
+    G --> H["Allocator.solve (Bounded Branch-and-Bound: 25,000 nodes / 1,500 ms)"]
+    H --> I["Apply Manual Overrides & Persist Assignment + AssignmentExplanation"]
+    I --> J{"Unresolved Staffing Gaps?"}
+    J -->|No| K["RosterService.publish (PUBLISHED version, snapshots, audit, outbox)"]
+    J -->|Yes| L["GenerationRun = PARTIAL; Draft retained; Publication blocked"]
+```
 
 ---
 
-## 5. How Publication Works
+## 3. Class & Method Mapping (17 Stages)
 
-- Publishing transitions the target `RosterVersion` to `PUBLISHED`, supersedes the previous `PUBLISHED` version, snapshots holiday names/dates in `roster_holiday_requirement_snapshot`, marks assignments `PUBLISHED`, writes an `AuditEvent`, and enqueues `ROSTER_PUBLISHED` notifications in `notification_outbox`.
+| Stage | Class & Method | Input → Output / DB Effect | Rule Type |
+|---|---|---|---|
+| 1. Entry Point | `SchedulingOrchestrator.reconcile` | Auth + optional manual overrides → delegates to `RosterService.rerunAndPublishAfterHolidayChange` | Orchestration |
+| 2. Input Validation | `RosterService.generate` | `periodId`, `idempotencyKey`, `requestedPolicy` → validates permission & policy `"1"` | Hard |
+| 3. Holiday Selection | `RosterService.loadAssociatedActiveHolidays` | `RosterPeriod` → `ACTIVE` holidays ordered by `holiday_date ASC` | Hard |
+| 4. Candidate Discovery | `RosterService.generate` (`employees.findByStatus(ACTIVE)`) | `ACTIVE` employees + `memberships.findEffectiveOn(date)` | Hard |
+| 5. Eligibility Validation | `RosterService.validateEligibility` | Checks employment dates, `isRotationEligibleOn(date)`, `!isAdminEmployee`, `!isManagerEmployee` | **Hard** |
+| 6. Availability Check | `RosterService.isUnavailable` (`availability.findEffectiveOn`) | Excludes `UNAVAILABLE` (`APPROVED`/`ACTIVE`) on `holidayDate` | **Hard** |
+| 7. Conflict Check | `Allocator.usedByHoliday` & `manualUsedByHoliday` | Max 1 slot per employee per `holidayId` | **Hard** |
+| 8. Fairness Calculation | `AssignmentRepository.effectivePrimaryCredits` & `lastEffectivePrimaryDates` | Counts distinct `PUBLISHED` `PRIMARY` duties per employee | Read-only input |
+| 9–10. Primary & Standby Allocation | `RosterService.Allocator.search` | Orders slots `PRIMARY 1..P`, then `STANDBY 1..S` per holiday | Hard + Soft |
+| 11. Team Preference | `Allocator.score()` (`sameTeamPairs`) | Counts same-holiday `PRIMARY` pairs sharing non-null `teamId` | **Soft** |
+| 12. Deterministic Tie-Break | `Allocator.score()` (`stableTieBreak`) | Concatenated `sha256(fingerprint \| slot \| employeeCode)` | **Soft** |
+| 13. Search Limits | `Allocator.search` (`25_000` nodes / `1_500 ms`) | Sets `OPTIMAL`, `FEASIBLE`, `TIME_LIMIT_REACHED`, `INFEASIBLE`, or `FAILED` | Guard |
+| 14. Persistence | `RosterService.generate` + `persistAssignmentExplanations` | Saves `assignment`, `generation_run`, `staffing_gap`, `assignment_decision_explanation` | DB Write |
+| 15. Reconciliation | `RosterService.reconcileExistingHolidays` | Syncs Sun/2nd/4th Sat, preserves complete valid holidays, fills missing slots | Transactional |
+| 16. Manual Validation | `RosterService.generate` (`manualAssignments`) + `addDraftAssignment` | Re-runs `validateEligibility`, team scope, unavailability, conflict check | **Hard** |
+| 17. Publication & Revisions | `RosterService.publish` & `createRevision` | Marks `PUBLISHED`, supersedes old version, queues `ROSTER_PUBLISHED` outbox | Transactional |
 
 ---
 
-## 6. How Managers Can Understand Why Someone Was Selected ("Why assigned?")
+## 4. Hard Eligibility Rules vs Soft Preferences
 
-- Every assignment generated after Flyway `V31` persists an `assignment_decision_explanation` record (`GET /api/v2/assignments/{assignmentId}/explanation`) capturing:
-  - Actual eligibility, availability, and conflict checks on that holiday date
-  - Prior published `PRIMARY` credits and days since last `PRIMARY` duty
-  - Eligible candidate pool size and whether the assignment was `AUTO` or `MANUAL`
-  - Up to 8 competing eligible candidates and the exact reason they were not chosen for that slot
-- In `/roster/:periodId`, clicking **"Why assigned?"** opens this decision record. Historical assignments created before `V31` accurately display: *"Explanation unavailable for this historical assignment"*.
+- **Hard Constraints (never violated, even for manual assignments or pins):**
+  1. `Employee.status == ACTIVE` and `employmentStartDate <= date <= employmentEndDate`.
+  2. `rotationEligibleFrom != null` and `rotationEligibleFrom <= date <= rotationEligibleTo`.
+  3. Employee does **not** hold an active `ADMIN` or `MANAGER` role on `date`.
+  4. Employee has no effective `UNAVAILABLE` record on `date`.
+  5. Employee is not already assigned to another slot on the same `holidayId`.
+- **Soft Optimization Objectives (in strict lexicographic priority):**
+  1. Maximize filled `PRIMARY` slots (`currentPrimaryAssigned`).
+  2. Maximize total filled slots (`PRIMARY + STANDBY`).
+  3. Minimize descending sorted `PRIMARY` credit vector (`fairness`: min-max workload equality; `STANDBY` slots do **not** add `PRIMARY` credits).
+  4. Maximize `sameTeamPairs` among `PRIMARY` assignees on the same holiday.
+  5. Maximize `recency` (days since last `PUBLISHED` `PRIMARY` duty; never-assigned = `Long.MAX_VALUE`).
+  6. Minimize `stableTieBreak` (`SHA-256` ascending).
+
+---
+
+## 5. Bounded Search Limits & Honest Optimality
+
+`Allocator` uses bounded branch-and-bound (`SEARCH_NODE_LIMIT = 25_000`, `SEARCH_TIME_LIMIT_MILLIS = 1_500L`) with lower-bound pruning on remaining `PRIMARY` slots, total slots, and `fairness` vector. Because search is bounded, large multi-month periods may terminate early with `FEASIBLE` or `TIME_LIMIT_REACHED` rather than proving global optimality; the engine explicitly records the exact `SearchStatus` and never falsely claims mathematical optimality when a limit is hit.
+
+---
+
+## 6. Worked Example (3 Holidays, 6 Employees)
+
+**Setup:**
+- **Holidays (1 Primary, 1 Standby each):** `H1` (`2027-01-03` Sun), `H2` (`2027-01-09` 2nd Sat), `H3` (`2027-01-10` Sun).
+- **Employees:**
+  - `E1` (`MEMBER`, Team A): `0` historical Primary credits, available all dates.
+  - `E2` (`MEMBER`, Team A): `1` historical Primary credit, available all dates.
+  - `E3` (`TEAM_LEAD`, Team B): `0` historical Primary credits, **UNAVAILABLE** on `H1` (`2027-01-03`).
+  - `E4` (`MEMBER`, Team B): `2` historical Primary credits, available all dates.
+  - `E5` (`ADMIN`, Team A): `0` credits → **excluded** by `isAdminEmployee`.
+  - `E6` (`MEMBER`, Team A): `rotation_eligible_from = 2027-02-01` → **excluded** by `isRotationEligibleOn`.
+
+**Evaluation & Allocation (simplified single-slot view matching `Allocator` order):**
+1. **Eligible pool:** `E5` and `E6` are filtered out before search. `E3` is excluded from `H1` slots only.
+2. **H1 (`2027-01-03`) Primary:** Candidates `{E1(0), E2(1), E4(2)}`. `E1` has lowest projected credits (`0`), so `E1` is placed first (`E1` → `1` credit). **H1 Standby:** `{E2(1), E4(2)}` (`E1` excluded by `usedByHoliday`). `E2` has lower credits (`1` vs `2`) → `E2` assigned `STANDBY` (`E2` stays at `1` Primary credit).
+3. **H2 (`2027-01-09`) Primary:** Candidates `{E3(0), E1(1), E2(1), E4(2)}`. `E3` has `0` credits → `E3` assigned `PRIMARY` (`E3` → `1` credit). **H2 Standby:** `E1(1)` or `E2(1)` selected over `E4(2)` (tie broken by `recency` then `SHA-256`).
+4. **H3 (`2027-01-10`) Primary:** Candidates `{E1(1), E2(1), E3(1), E4(2)}`. Assigning `E2` keeps max Primary credits across `{E1, E2, E3, E4}` at `[2, 1, 1, 1]` instead of `[2, 2, 1, 0]` — minimizing the descending credit vector! **H3 Standby:** Remaining lowest-credit employee not used on `H3` (e.g. `E1` or `E3`).
+5. **Result:** All 6 slots filled (`OPTIMAL` within node limit), `E5`/`E6` never assigned, `E3` respected on `H1`, and max workload balanced.
+
+---
+
+## 7. Important Classes Summary
+
+- `SchedulingOrchestrator`: Single entry point for holiday-change reconciliation.
+- `RosterService`: Period lifecycle, `syncRecurringHolidaysForPeriod`, `generate`, `Allocator`, `publish`, `reconcileExistingHolidays`, `getAssignmentExplanation`.
+- `RecurringHolidayPolicy`: Office calendar (Sundays, 2nd & 4th Saturdays = holiday; 1st, 3rd, 5th Saturdays & Mon–Fri = working days).
+- `AssignmentExplanation` & `AssignmentExplanationRepository`: Persists per-assignment selection reasons and competing candidate notes (`V31`).

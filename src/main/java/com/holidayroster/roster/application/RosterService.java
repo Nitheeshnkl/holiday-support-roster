@@ -59,6 +59,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Core roster lifecycle service managing roster periods, deterministic assignment generation,
+ * existing-holiday reconciliation, roster publication, version revisions, and decision explanations.
+ */
 @Service
 public class RosterService {
     private static final String ALGORITHM_VERSION = "deterministic-branch-bound-1";
@@ -695,12 +699,28 @@ public class RosterService {
         }
     }
 
+    /**
+     * Generates a new draft {@link RosterVersion} for {@code periodId} by running deterministic
+     * branch-and-bound allocation across all active associated holidays, applying any explicit
+     * {@code manualAssignments} overrides, and persisting {@link AssignmentExplanation} records.
+     *
+     * <p>Idempotent per {@code idempotencyKey}. Does not publish automatically; staffing gaps
+     * mark the {@link GenerationRun} as {@code PARTIAL} and block publication.
+     */
     @Transactional
     public GenerationResult generate(long periodId, String idempotencyKey, String requestedAlgorithm,
                                      String requestedPolicy, Authentication actor) {
         return generate(periodId, idempotencyKey, requestedAlgorithm, requestedPolicy, actor, Map.of());
     }
 
+    /**
+     * Generates a new draft {@link RosterVersion} for {@code periodId} by running deterministic
+     * branch-and-bound allocation across all active associated holidays, applying any explicit
+     * {@code manualAssignments} overrides, and persisting {@link AssignmentExplanation} records.
+     *
+     * <p>Idempotent per {@code idempotencyKey}. Does not publish automatically; staffing gaps
+     * mark the {@link GenerationRun} as {@code PARTIAL} and block publication.
+     */
     @Transactional
     public GenerationResult generate(long periodId, String idempotencyKey, String requestedAlgorithm,
                                      String requestedPolicy, Authentication actor,
@@ -709,6 +729,14 @@ public class RosterService {
                 actor, manualAssignments, Map.of());
     }
 
+    /**
+     * Generates a new draft {@link RosterVersion} for {@code periodId} by running deterministic
+     * branch-and-bound allocation across all active associated holidays, applying any explicit
+     * {@code manualAssignments} overrides, and persisting {@link AssignmentExplanation} records.
+     *
+     * <p>Idempotent per {@code idempotencyKey}. Does not publish automatically; staffing gaps
+     * mark the {@link GenerationRun} as {@code PARTIAL} and block publication.
+     */
     @Transactional
     public GenerationResult generate(long periodId, String idempotencyKey, String requestedAlgorithm,
                                      String requestedPolicy, Authentication actor,
@@ -1207,6 +1235,12 @@ public class RosterService {
                 .getRowVersion();
     }
 
+    /**
+     * Atomically publishes a feasible {@link RosterVersion}, superseding any previously published
+     * version in the same period, recording holiday requirement snapshots, updating assignment
+     * statuses to {@code PUBLISHED}, writing an audit event, and queuing {@code ROSTER_PUBLISHED}
+     * notifications in {@code notification_outbox}.
+     */
     @Transactional
     public RosterVersion publish(long versionId, String ifMatch, String idempotencyKey, Authentication actor) {
         requireOrganizationPermission(actor, "ROSTER.PUBLISH");
@@ -1428,6 +1462,11 @@ public class RosterService {
         }
     }
 
+    /**
+     * Validates hard employee eligibility on a given holiday date:
+     * active status, employment interval coverage, rotation eligibility window,
+     * and exclusion of ADMIN and MANAGER roles from Primary/Standby duty.
+     */
     private void validateEligibility(Employee employee, LocalDate date) {
         if (employee.getStatus() != Employee.Status.ACTIVE
                 || (employee.getEmploymentStartDate() != null && employee.getEmploymentStartDate().isAfter(date))
@@ -1477,6 +1516,12 @@ public class RosterService {
         return prefix + suffix;
     }
 
+    /**
+     * Ensures recurring weekend holidays (every Sunday, 2nd Saturday, and 4th Saturday)
+     * within {@code period} exist as ACTIVE {@link Holiday} rows without duplicating
+     * already-configured dates. 1st, 3rd, and 5th Saturdays remain working days unless
+     * separately configured.
+     */
     private void syncRecurringHolidaysForPeriod(RosterPeriod period, Instant now) {
         if (period == null || period.getStartDate() == null || period.getEndDate() == null) return;
         for (LocalDate d = period.getStartDate(); !d.isAfter(period.getEndDate()); d = d.plusDays(1)) {
@@ -1729,6 +1774,16 @@ public class RosterService {
             current = new Candidate[work.size()];
         }
 
+        /**
+         * Solves slot assignments using bounded deterministic branch-and-bound search.
+         * Lexicographic objective order:
+         * 1) Maximize filled PRIMARY slots,
+         * 2) Maximize total filled slots (PRIMARY + STANDBY),
+         * 3) Minimize descending vector of total PRIMARY credits (min-max fairness),
+         * 4) Maximize same-team PRIMARY pairs on multi-slot holidays,
+         * 5) Maximize days since each candidate's last published PRIMARY duty,
+         * 6) Deterministic SHA-256 tie-breaker on input fingerprint + slot + employeeCode.
+         */
         Candidate[] solve() {
             searchStartedMillis = System.nanoTime();
             searchNodes = 0;

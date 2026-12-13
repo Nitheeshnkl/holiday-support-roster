@@ -1,7 +1,6 @@
 package com.holidayroster.account.web;
 
 import com.holidayroster.account.application.AccountPasswordService;
-import com.holidayroster.account.application.HelpOnboardingService;
 import com.holidayroster.account.security.AbsoluteSessionFilter;
 import com.holidayroster.account.security.AuthenticationDiagnosticLogger;
 import com.holidayroster.account.security.LoginThrottleService;
@@ -41,7 +40,6 @@ public class SessionController {
     private final Clock clock;
     private final AccountPasswordService passwordService;
     private final SessionRegistry sessions;
-    private final HelpOnboardingService onboarding;
     private final LoginThrottleService loginThrottle;
     private final HttpSessionSecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
     public SessionController(
@@ -51,7 +49,6 @@ public class SessionController {
             Clock clock,
             AccountPasswordService passwordService,
             SessionRegistry sessions,
-            HelpOnboardingService onboarding,
             LoginThrottleService loginThrottle) {
         this.authenticationManager = authenticationManager;
         this.accounts = accounts;
@@ -59,7 +56,6 @@ public class SessionController {
         this.clock = clock;
         this.passwordService = passwordService;
         this.sessions = sessions;
-        this.onboarding = onboarding;
         this.loginThrottle = loginThrottle;
     }
     @PostMapping({"/api/v1/session/login", "/api/v2/session/login"})
@@ -104,7 +100,7 @@ public class SessionController {
         AuthenticationDiagnosticLogger.stage("AUTH_LOGIN_SUCCESS", requestId, "LOGIN", "SUCCESS",
                 account.getUsername(), null, "SessionController", 200);
         return SessionView.from(account.getId(), account.getEmployeeId(), account.getUsername(),
-                displayName(account), authentication, csrfToken.getToken(), onboarding.onboarding(authentication));
+                displayName(account), authentication, csrfToken.getToken());
     }
     @PostMapping({"/api/v1/session/logout", "/api/v2/session/logout"})
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -150,7 +146,7 @@ public class SessionController {
     public SessionView me(Authentication authentication, CsrfToken csrfToken) {
         var account = accounts.findByUsernameIgnoreCase(authentication.getName()).orElseThrow();
         return SessionView.from(account.getId(), account.getEmployeeId(), account.getUsername(),
-                displayName(account), authentication, csrfToken.getToken(), onboarding.onboarding(authentication));
+                displayName(account), authentication, csrfToken.getToken());
     }
     private String displayName(UserAccount account) {
         if (account.getEmployeeId() == null) return account.getUsername();
@@ -163,15 +159,14 @@ public class SessionController {
     public record UsernameChangeInput(@NotEmpty String currentPassword,
                                       @NotBlank @Size(min = 3, max = 100) String newUsername) { }
     public record CurrentUser(Long id, Long employeeId, String displayName, List<String> roles, List<String> permissions, List<String> scopes) { }
-    public record SessionView(CurrentUser user, String csrfToken,
-                              HelpOnboardingService.OnboardingView onboarding) {
+    public record SessionView(CurrentUser user, String csrfToken) {
         static SessionView from(Long id, Long employeeId, String username, String displayName, Authentication auth,
-                String token, HelpOnboardingService.OnboardingView onboarding) {
+                String token) {
             List<String> all = auth.getAuthorities().stream().map(a -> a.getAuthority()).sorted().toList();
             return new SessionView(new CurrentUser(id, employeeId, displayName,
                     all.stream().filter(a -> a.startsWith("ROLE_")).toList(),
                     all.stream().filter(a -> !a.startsWith("ROLE_") && !a.startsWith("SCOPE:")).toList(),
-                    all.stream().filter(a -> a.startsWith("SCOPE:")).toList()), token, onboarding);
+                    all.stream().filter(a -> a.startsWith("SCOPE:")).toList()), token);
         }
     }
 }

@@ -191,7 +191,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
       el(
         'div',
         { className: 'cluster' },
-        el('a', { href: '/api/v1/holidays/import-template', className: 'btn btn-secondary btn-sm', download: 'holiday_import_template.csv' }, 'Download CSV template'),
+        el('a', { href: '/api/v2/holidays/import-template', className: 'btn btn-secondary btn-sm', download: 'holiday_import_template.csv' }, 'Download CSV template'),
         fileInput,
         dupSelect,
         previewBtn,
@@ -238,7 +238,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
           )
         : null
     ),
-    canBulkImport ? bulkPanel : null,
+    ...(canBulkImport ? [bulkPanel] : []),
     el('search', {}, filterForm),
     el('div', { className: 'tablist', role: 'tablist', 'aria-label': 'Holiday view mode' }, listBtn, calBtn),
     listHost

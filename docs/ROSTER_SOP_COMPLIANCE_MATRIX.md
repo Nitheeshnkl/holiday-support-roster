@@ -1,0 +1,32 @@
+# Holiday Support Roster — 24-Point SOP Compliance Matrix (Stage D)
+
+**Audited Against:** `pom.xml`, `src/main/resources/application.yaml`, `src/main/java/com/holidayroster/`, `frontend/js/`, and `holiday_roster_dev` (`V1`–`V31`)
+
+---
+
+| SOP | Requirement | Status | Evidence (Actual File / Class / Table) | Risk / Gap | Recommended Improvement | Implemented Change | Test / Verification Evidence |
+|---|---|---|---|---|---|---|---|
+| **1** | Externalize third-party API URLs | **COMPLIANT** | `application.yaml` (`EMAIL_HOST`, `APP_PUBLIC_BASE_URL`, `DB_URL`); zero hardcoded external URLs in Java/JS. | None | Keep env-driven config | None needed | `grep` scan across `src/main/java` and `frontend/js` |
+| **2** | Spring configuration & security wiring | **COMPLIANT** | Java config (`SecurityConfiguration.java`, `PasswordConfiguration.java`, `ClockConfiguration.java`); zero XML config. | None | None | None needed | `SecurityConfigurationTest` (`13/13` pass) |
+| **3** | POST methods & POJO payloads | **COMPLIANT** | Controllers use `@PostMapping`/`@PatchMapping`/`@PutMapping` with typed Java `record` DTOs + `@Valid`. | None | None | None needed | `OrganizationV2Controller`, `RosterController`, `ReplacementController` |
+| **4** | Hierarchical NAS storage (`/fwmpnas/<YYYY>/<MM>/<ticketId>/`) | **NOT APPLICABLE** | App handles structured DB/CSV data only; no document/image file storage. | None | Do not introduce NAS/Ticket ID infra | None | Codebase inspection |
+| **5** | No hardcoded schedulers | **PARTIALLY COMPLIANT** | `NotificationDeliveryWorker.java` uses `@Scheduled(fixedDelayString = "${app.notification.poll-delay-ms:60000}")` & `reminder-poll-delay-ms`. | External n8n trigger not exposed | If IT adopts n8n, add secured trigger endpoint & disable internal polling via config (proposal only) | None (proposal only) | `grep -rn "@Scheduled"` |
+| **6** | Externalized SQL & standard `ApiResponse` | **COMPLIANT** | Uses Spring Data JPA + `JdbcTemplate` and consistent `ApiError` (`ApiExceptionHandler.java`) + typed response DTOs. | None | Avoid unnecessary SQL-to-properties refactor | None needed | `mvn test` |
+| **7** | Mandatory logging | **COMPLIANT** | `AuthenticationDiagnosticLogger`, `CorrelationIdFilter`, `AuditEvent`; secrets/passwords excluded. | None | None | None needed | `LoginSecurityRegressionTest`, `AbsoluteSessionFilterTest` |
+| **8** | Case-sensitive cache for master/user data | **NOT APPLICABLE** | Direct indexed MySQL queries used; avoids stale RBAC/roster cache hazards. | None | Do not add cache unnecessarily | None | `application.yaml`, `pom.xml` |
+| **9** | Input validation & exception handling | **COMPLIANT** | Jakarta `@Valid` + domain invariants (`Employee`, `Holiday`, `RosterPeriod`) + `ApiExceptionHandler`. | None | None | None needed | `CreationValidationMappingTest`, `FinalTargetedFixesTests` |
+| **10** | Primary keys & constraints | **COMPLIANT** | All `47` tables in `holiday_roster_dev` have PKs, FKs, unique constraints, and explicit nullability (`V1`–`V31`). | None | None | None needed | `information_schema.KEY_COLUMN_USAGE` |
+| **11** | Analytics archival & purge policy | **PARTIALLY COMPLIANT** | `audit_event` (87), `notification_delivery` (861), `login_throttle_bucket` (4) have no automated archival job. | Long-term table growth | Propose scheduled archival/purge for `notification_delivery` & `login_throttle_bucket` only; **never** purge published roster history | None (requires IT policy approval) | `information_schema.TABLES` |
+| **12** | Stored procedure performance | **NOT APPLICABLE** | `information_schema.ROUTINES` reports `0` stored procedures in `holiday_roster_dev`. | None | Do not introduce stored procedures | None | MySQL `ROUTINES` query |
+| **13** | Indexing | **COMPLIANT** | Explicit indexes on FKs, lookup columns, and unique keys across `V1`–`V31` (e.g., `idx_assignment_explanation_version_holiday`). | None | None | None needed | Flyway `V1`–`V31` |
+| **14** | No Base64 images in database | **COMPLIANT** | Zero Base64 image columns or uploads in schema or Java/JS code. | None | None | None needed | `grep` + schema inspection |
+| **15** | Soft deletion | **COMPLIANT** | `status` columns (`ACTIVE`/`INACTIVE`/`CANCELLED`/`SUPERSEDED`) on business tables; append-only `audit_event`. | None | None | None needed | Domain entities & `V2`–`V31` |
+| **16** | Audit columns | **COMPLIANT** | `created_at_utc` / `updated_at_utc` on business entities + dedicated `audit_event` table. | None | None | None needed | `V1`–`V31` |
+| **17** | Protected routes | **COMPLIANT** | `app.js` / `router.js` redirect unauthenticated users to `/login`; `SecurityConfiguration` enforces backend auth. | None | None | None needed | `SecurityConfigurationTest` |
+| **18** | Sensitive information in URLs | **COMPLIANT** | No passwords, tokens, or PII in query params; login/reset use POST bodies. | None | None | None needed | `SessionController`, `frontend/js/api/` |
+| **19** | Role-based menus & components | **COMPLIANT** | `navigation.js`, `app.js`, and `session-store.js` enforce `ADMIN`, `MANAGER`, `TEAM_LEAD`, `MEMBER`. | None | None | None needed | `frontend.test.mjs` |
+| **20** | Cross-browser & mobile responsiveness | **PARTIALLY COMPLIANT** | Responsive CSS (`layout.css`, `pages.css`) and Chromium Playwright E2E verified. | Firefox/Safari/Edge not executed in this environment | Run manual/CI smoke pass in Safari/Edge/Firefox | None | Playwright Chromium verification |
+| **21** | Secrets & logout cleanup | **COMPLIANT** | Zero `localStorage`/`sessionStorage` token storage; `session-store.js` clears state and refreshes CSRF on logout. | None | None | None needed | `frontend.test.mjs` (`CSRF token is refreshed after login, logout...`) |
+| **22** | Syncfusion EJS Grid | **NOT APPLICABLE** | Frontend uses custom accessible `createDataTable` component; no Syncfusion dependency. | None | Do not introduce Syncfusion | None | `frontend/js/components/data-table.js` |
+| **23** | Submit buttons & loading indicators | **COMPLIANT** | Submit buttons disabled during async calls, `createSkeleton` loaders, `Idempotency-Key` headers. | None | None | None needed | `roster-pages.js`, `holidays-pages.js`, `organization-pages.js` |
+| **24** | Dynamic table columns & data | **COMPLIANT** | `createDataTable` uses explicit role-safe column definitions; avoids exposing internal fields blindly. | None | None | None needed | `frontend/js/components/data-table.js` |

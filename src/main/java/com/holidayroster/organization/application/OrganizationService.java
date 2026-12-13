@@ -42,7 +42,12 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Organization use cases. Scope is checked here as well as permission at the HTTP boundary. */
+/**
+ * Organization administration use cases: employees, teams, effective-dated team memberships,
+ * Team Lead appointments, role assignments, and bulk employee CSV import.
+ *
+ * <p>Permission and organization/team scope are enforced here as well as at controller boundaries.
+ */
 @Service
 public class OrganizationService {
     private final TeamRepository teams;
@@ -636,6 +641,8 @@ public class OrganizationService {
         return saved;
     }
 
+    /** @deprecated Legacy v1 compatibility method using {@code displayName}; prefer {@link #createEmployee}. */
+    @Deprecated(since = "v2", forRemoval = false)
     @Transactional
     public Employee createLegacyEmployee(String code, String displayName, String email,
             LocalDate employmentStart, LocalDate employmentEnd, boolean rotationEligible,
@@ -649,6 +656,8 @@ public class OrganizationService {
         return employees.save(employee);
     }
 
+    /** @deprecated Legacy v1 compatibility method using {@code displayName}; prefer {@link #updateEmployee}. */
+    @Deprecated(since = "v2", forRemoval = false)
     @Transactional
     public Employee updateLegacyEmployee(Long employeeId, String ifMatch, String code,
             String displayName, String email, LocalDate employmentStart, LocalDate employmentEnd,

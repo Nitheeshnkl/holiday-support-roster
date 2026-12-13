@@ -27,9 +27,7 @@ import * as replacementsApi from '../js/api/replacements.js';
 import * as historyApi from '../js/api/history.js';
 import * as handoverApi from '../js/api/handover.js';
 import * as notificationsApi from '../js/api/notifications.js';
-import * as helpApi from '../js/api/help.js';
 import * as auditApi from '../js/api/audit.js';
-import * as onboardingApi from '../js/api/onboarding.js';
 import { resetMockState, configureMockBehavior, MOCK_DEMO_ACCOUNTS } from '../js/api/mock-adapter.js';
 import { resolveTeamLeadIfMatch } from '../js/features/organization/team-lead-page.js';
 
@@ -166,14 +164,41 @@ test('session-store separates role names from REPLACEMENT.APPROVE and enforces F
     user: {
       id: 20,
       employeeId: 200,
-      displayName: 'Authorized Approver',
-      roles: ['TEAM_LEAD'],
+      displayName: 'Authorized Manager Approver',
+      roles: ['MANAGER'],
       permissions: ['REPLACEMENT.APPROVE'],
-      scopes: ['TEAM:1'],
+      scopes: ['ORGANISATION'],
     },
-    onboarding: { walkthroughs: [] },
   });
   assert.equal(canApproveReplacements(), true);
+
+  for (const deniedRole of ['ADMIN', 'TEAM_LEAD', 'MEMBER']) {
+    setSession({
+      csrfToken: 'csrf-test-denied',
+      user: {
+        id: 21,
+        employeeId: 201,
+        displayName: `Non-Manager ${deniedRole}`,
+        roles: [deniedRole],
+        permissions: ['REPLACEMENT.APPROVE'],
+        scopes: ['TEAM:1'],
+      },
+    });
+    assert.equal(canApproveReplacements(), false, `${deniedRole} must not be treated as replacement approver`);
+  }
+
+  // Restore MANAGER approver session for recusal checks
+  setSession({
+    csrfToken: 'csrf-test-456',
+    user: {
+      id: 20,
+      employeeId: 200,
+      displayName: 'Authorized Manager Approver',
+      roles: ['MANAGER'],
+      permissions: ['REPLACEMENT.APPROVE'],
+      scopes: ['ORGANISATION'],
+    },
+  });
 
   // Recused as requester
   assert.equal(
@@ -330,7 +355,7 @@ test('CSRF token is refreshed after login, logout, password reset, and activatio
     globalThis.fetch = async (url, init) => {
       captured.push({ url, init });
       if (url.endsWith('/session/csrf')) return new Response(JSON.stringify({ csrfToken: `token-${++tokenNumber}` }), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-      if (url.endsWith('/session/login')) return new Response(JSON.stringify({ user: { id: 1 }, onboarding: { walkthroughs: [] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (url.endsWith('/session/login')) return new Response(JSON.stringify({ user: { id: 1 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       return new Response(null, { status: 204 });
     };
     const session = await sessionApi.login({ username: 'person', password: 'secret' });
@@ -401,9 +426,19 @@ test('all API v2 OpenAPI operations are represented in frontend/js/api and no fo
   assert.equal(operationIds.length, 76);
   assert.equal(new Set(operationIds).size, operationIds.length);
 
+  // Help & Onboarding endpoints were retired in Phase 6 (code retired, DB tables preserved)
+  const retiredHelpOnboardingOps = new Set([
+    'getOnboardingProgress',
+    'updateOnboardingProgress',
+    'listHelpArticles',
+    'createHelpArticle',
+    'getHelpArticle',
+    'updateHelpArticle',
+  ]);
+  const activeOperationIds = operationIds.filter((opId) => !retiredHelpOnboardingOps.has(opId));
+
   const allApiFns = new Set([
     ...Object.keys(sessionApi),
-    ...Object.keys(onboardingApi),
     ...Object.keys(employeesApi),
     ...Object.keys(holidaysApi),
     ...Object.keys(availabilityApi),
@@ -412,12 +447,14 @@ test('all API v2 OpenAPI operations are represented in frontend/js/api and no fo
     ...Object.keys(historyApi),
     ...Object.keys(handoverApi),
     ...Object.keys(notificationsApi),
-    ...Object.keys(helpApi),
     ...Object.keys(auditApi),
   ]);
 
-  for (const opId of operationIds) {
+  for (const opId of activeOperationIds) {
     assert.equal(allApiFns.has(opId), true, `Missing API service export for OpenAPI operationId: ${opId}`);
+  }
+  for (const retiredOp of retiredHelpOnboardingOps) {
+    assert.equal(allApiFns.has(retiredOp), false, `Retired Help/Onboarding operationId must not be exported: ${retiredOp}`);
   }
 
   // Verify zero innerHTML / document.write / eval / React / Vue / hardcoded prod URLs in frontend/js
@@ -733,7 +770,7 @@ test('mock adapter enforces holidays, availability overlap, roster revisions, re
     // Simulated server error hook
     configureMockBehavior({ forcedError: { status: 503, code: 'SERVICE_UNAVAILABLE', message: 'Maintenance' } });
     await assert.rejects(
-      () => helpApi.listHelpArticles(),
+      () => notificationsApi.getUnreadNotificationCount(),
       (err) => err.status === 503 && err.code === 'SERVICE_UNAVAILABLE'
     );
   } finally {
@@ -741,7 +778,7 @@ test('mock adapter enforces holidays, availability overlap, roster revisions, re
   }
 });
 
-test('mock adapter OpenAPI v3 parity: account-status PUT, 204s, collection ETag, schemas, scoping, candidates, and role walkthroughs', async () => {
+test('mock adapter OpenAPI v3 parity: account-status PUT, 204s, collection ETag, schemas, scoping, candidates, and retired onboarding', async () => {
   enableMockConfig();
   resetMockState();
   clearSession();
@@ -757,13 +794,12 @@ test('mock adapter OpenAPI v3 parity: account-status PUT, 204s, collection ETag,
       (err) => err.status === 422 && err.code === 'VALIDATION_ERROR'
     );
 
-    // 2. Admin session checks: walkthrough (7 steps), notifications, PUT account-status, revoke 204, Team Lead collection ETag
+    // 2. Admin session checks: no onboarding payload, notifications, PUT account-status, revoke 204, Team Lead collection ETag
     const adminCreds = MOCK_DEMO_ACCOUNTS.find((a) => a.username === 'admin@company.local');
     const adminSession = await sessionApi.login({ username: adminCreds.username, password: adminCreds.password });
     setSession(adminSession);
 
-    assert.equal(adminSession.onboarding.walkthroughs[0].roleCode, 'ADMIN');
-    assert.equal(adminSession.onboarding.walkthroughs[0].steps.length, 7);
+    assert.equal(adminSession.onboarding, undefined);
     const adminUnread = await notificationsApi.getUnreadNotificationCount();
     assert.ok(adminUnread.count >= 1);
 
@@ -828,13 +864,12 @@ test('mock adapter OpenAPI v3 parity: account-status PUT, 204s, collection ETag,
     assert.equal(futureAll.items.length, 1);
     assert.equal(futureAll.items[0].holidayDate, '2027-01-01');
 
-    // 4. TEAM_LEAD scope checks (TEAM:1) + walkthrough + notifications
+    // 4. TEAM_LEAD scope checks (TEAM:1) + notifications
     await sessionApi.logout();
     const leadCreds = MOCK_DEMO_ACCOUNTS.find((a) => a.username === 'lead@company.local');
     const leadSession = await sessionApi.login({ username: leadCreds.username, password: leadCreds.password });
     setSession(leadSession);
-    assert.equal(leadSession.onboarding.walkthroughs[0].roleCode, 'TEAM_LEAD');
-    assert.equal(leadSession.onboarding.walkthroughs[0].steps.length, 5);
+    assert.equal(leadSession.onboarding, undefined);
     const leadUnread = await notificationsApi.getUnreadNotificationCount();
     assert.ok(leadUnread.count >= 1);
 
@@ -848,13 +883,12 @@ test('mock adapter OpenAPI v3 parity: account-status PUT, 204s, collection ETag,
     assert.equal(teamDuty.items.some((a) => a.employeeId === 103), true);
     assert.equal(teamDuty.items.some((a) => a.employeeId === 104), false);
 
-    // 5. MEMBER scope checks (OWN) + walkthrough (6 steps)
+    // 5. MEMBER scope checks (OWN)
     await sessionApi.logout();
     const memberCreds = MOCK_DEMO_ACCOUNTS.find((a) => a.username === 'member@company.local');
     const memberSession = await sessionApi.login({ username: memberCreds.username, password: memberCreds.password });
     setSession(memberSession);
-    assert.equal(memberSession.onboarding.walkthroughs[0].roleCode, 'MEMBER');
-    assert.equal(memberSession.onboarding.walkthroughs[0].steps.length, 6);
+    assert.equal(memberSession.onboarding, undefined);
     await assert.rejects(() => employeesApi.getEmployee(102), (err) => err.status === 404);
     const memberReqs = await replacementsApi.listReplacementRequests();
     assert.ok(memberReqs.items.every((r) => r.requestedForEmployeeId === 103 || r.requesterUserAccountId === 3));
@@ -1009,4 +1043,57 @@ test('final refinement regressions: recurring period confirmation, Why assigned?
   assert.match(rosterSource, /rosterPeriodId == null/);
   assert.match(rosterSource, /created\.periodCode/);
   assert.match(holSource, /roleUpper === 'ADMIN' \|\| roleUpper === 'MANAGER'/);
+});
+
+test('Phase 6 Batch 2: Help & Onboarding UI, routes, and API clients are retired while Handover remains intact', () => {
+  const retiredFiles = [
+    'js/features/help/help-pages.js',
+    'js/features/onboarding/onboarding-panel.js',
+    'js/api/help.js',
+    'js/api/onboarding.js',
+  ];
+  for (const rel of retiredFiles) {
+    assert.equal(fs.existsSync(path.join(frontendRoot, rel)), false, `Retired file must not exist: ${rel}`);
+  }
+
+  for (const rel of [
+    'js/app.js',
+    'js/components/navigation.js',
+    'js/components/shell.js',
+    'js/features/dashboard/dashboard-page.js',
+    'js/state/session-store.js',
+    'js/api/mock-adapter.js',
+  ]) {
+    const src = fs.readFileSync(path.join(frontendRoot, rel), 'utf8');
+    assert.doesNotMatch(src, /onboarding|help-pages|Help Centre|Restart walkthrough/i, `Stale Help/Onboarding reference in ${rel}`);
+  }
+
+  // Shift Handover remains intact
+  assert.equal(fs.existsSync(path.join(frontendRoot, 'js/features/handover/handover-pages.js')), true);
+  assert.equal(fs.existsSync(path.join(frontendRoot, 'js/api/handover.js')), true);
+});
+
+test('Phase 14: Handover auth, Manager-only replacement approval, replacement picker, and Holidays null fix', () => {
+  const appSource = fs.readFileSync(path.join(frontendRoot, 'js/app.js'), 'utf8');
+  const navSource = fs.readFileSync(path.join(frontendRoot, 'js/components/navigation.js'), 'utf8');
+  const calSource = fs.readFileSync(path.join(frontendRoot, 'js/features/calendar/calendar-page.js'), 'utf8');
+  const rosterSource = fs.readFileSync(path.join(frontendRoot, 'js/features/roster/roster-pages.js'), 'utf8');
+  const repSource = fs.readFileSync(path.join(frontendRoot, 'js/features/replacements/replacements-pages.js'), 'utf8');
+  const holSource = fs.readFileSync(path.join(frontendRoot, 'js/features/holidays/holidays-pages.js'), 'utf8');
+
+  // Handover: ADMIN and MANAGER excluded across routes, nav, calendar, and roster
+  assert.match(appSource, /\/handover[\s\S]*!hasRole\('ADMIN'\)\s*&&\s*!hasRole\('MANAGER'\)/);
+  assert.match(navSource, /HANDOVER\.READ[\s\S]*!hasRole\('ADMIN'\)\s*&&\s*!hasRole\('MANAGER'\)/);
+  assert.match(calSource, /canHandover[\s\S]*!hasRole\('ADMIN'\)\s*&&\s*!hasRole\('MANAGER'\)/);
+  assert.match(rosterSource, /canHandover[\s\S]*!hasRole\('ADMIN'\)\s*&&\s*!hasRole\('MANAGER'\)/);
+
+  // Replacement form: no raw numeric Published assignment ID input, submit disabled by default
+  assert.doesNotMatch(repSource, /label:\s*'Published assignment ID'/);
+  assert.match(repSource, /Submit unavailability request/);
+  assert.match(repSource, /disabled:\s*true/);
+  assert.match(repSource, /Your upcoming PRIMARY duties/);
+
+  // Holidays page: safe conditional spread instead of container.append(..., null, ...)
+  assert.doesNotMatch(holSource, /canBulkImport\s*\?\s*bulkPanel\s*:\s*null/);
+  assert.match(holSource, /\.\.\.\(canBulkImport\s*\?\s*\[bulkPanel\]\s*:\s*\[\]\)/);
 });

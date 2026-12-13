@@ -1,3 +1,12 @@
+/**
+ * Roster Periods & Roster Detail UI module.
+ *
+ * Dependencies:
+ * - API: `rosterApi` (`/api/v2/roster-periods`, `/api/v2/assignments/{id}/explanation`), `holidaysApi`.
+ * - State: `session-store` (`ROSTER.GENERATE`, `ROSTER.PUBLISH`, `ROSTER.REVISE`, `DUTY.REPORT.READ`, `HANDOVER.WRITE`).
+ * - Flows: Period creation with auto-generated `RP-YYYYMM-NNN` code & recurring weekend confirmation
+ *   (Sundays, 2nd & 4th Saturdays), Existing Holiday Reconciliation modal, and "Why assigned?" explanation modal.
+ */
 import { el, clear, appendChildren, safeAppend } from '../../utils/dom.js';
 import { formatIsoDate } from '../../utils/date.js';
 import { bindFormValidation, applyServerFieldErrors, clearServerFieldErrors, validateDateRange } from '../../utils/validation.js';
@@ -420,7 +429,11 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
   let holidayDateFilter = '';
 
   const canReportUnavail = hasPermission('REPLACEMENT.REQUEST_OWN');
-  const canHandover = hasPermission('HANDOVER.CREATE');
+  const canHandover =
+    hasPermission('HANDOVER.CREATE') &&
+    (hasRole('TEAM_LEAD') || hasRole('MEMBER')) &&
+    !hasRole('ADMIN') &&
+    !hasRole('MANAGER');
 
   const host = el('div', { className: 'stack' });
   container.appendChild(host);

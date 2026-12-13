@@ -59,6 +59,17 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Manages employee replacement requests and manager approval/rejection decisions.
+ *
+ * <p>Key business rules:
+ * <ul>
+ *   <li>Employees may submit requests only for their own today/future {@code PUBLISHED} {@code PRIMARY} assignments.</li>
+ *   <li>Approvals enforce scoped {@code REPLACEMENT.APPROVE} authority and recusal (managers cannot approve their own request).</li>
+ *   <li>When approved, the designated eligible and available {@code STANDBY} employee is immediately promoted to {@code PRIMARY}
+ *       on a newly published {@link RosterVersion}, with atomic outbox notifications and standby vacancy backfill/tracking.</li>
+ * </ul>
+ */
 @Service
 public class ReplacementService {
     private static final String APPROVAL = "REPLACEMENT.APPROVE";
@@ -218,6 +229,7 @@ public class ReplacementService {
 
     @Transactional(readOnly = true)
     public Page<CandidateView> candidates(long requestId, int page, int pageSize, Authentication actor) {
+        requireManagerApproverRole(actor);
         ReplacementRequest request = visibleRequest(requestId, actor);
         UserAccount account = accountFor(actor);
         Assignment original = assignment(request.getOriginalAssignmentId());
@@ -243,6 +255,7 @@ public class ReplacementService {
     @Transactional
     public RequestView decide(long requestId, DecisionInput input, String ifMatch,
                               String idempotencyKey, Authentication actor) {
+        requireManagerApproverRole(actor);
         validateIdempotencyKey(idempotencyKey);
         if (input == null) {
             throw new OrganizationService.OrganizationValidationException("A decision payload is required.");
@@ -597,6 +610,16 @@ public class ReplacementService {
             }
         }
         return null;
+    }
+
+    private void requireManagerApproverRole(Authentication actor) {
+        boolean allowed = authorization.hasRole(actor, "MANAGER")
+                && !authorization.hasRole(actor, "ADMIN")
+                && !authorization.hasRole(actor, "TEAM_LEAD")
+                && !authorization.hasRole(actor, "MEMBER");
+        if (!allowed) {
+            throw new AccessDeniedException("Only Managers may approve or reject replacement requests.");
+        }
     }
 
     private ApprovalAuthorityGrant requireActiveApprovalGrant(UserAccount approver, ReplacementRequest request,
