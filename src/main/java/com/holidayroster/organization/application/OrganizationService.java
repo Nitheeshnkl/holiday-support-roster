@@ -42,7 +42,12 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Organization use cases. Scope is checked here as well as permission at the HTTP boundary. */
+/**
+ * Organization administration use cases: employees, teams, effective-dated team memberships,
+ * Team Lead appointments, role assignments, and bulk employee CSV import.
+ *
+ * <p>Permission and organization/team scope are enforced here as well as at controller boundaries.
+ */
 @Service
 public class OrganizationService {
     private final TeamRepository teams;

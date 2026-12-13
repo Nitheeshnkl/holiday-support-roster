@@ -141,6 +141,12 @@ class FinalTargetedFixesTests {
         rosterService.reconcileExistingHolidays(1L, orgAuth("ROSTER.GENERATE"));
         // Only 2026-12-13 should be saved; 2026-12-12 was NOT duplicated
         verify(holidays, times(1)).saveAndFlush(any(Holiday.class));
+
+        // Repeated reconciliation on the same period remains idempotent (no duplicate holidays)
+        when(holidays.findByHolidayDate(LocalDate.of(2026, 12, 13)))
+                .thenReturn(Optional.of(new Holiday("Sunday", LocalDate.of(2026, 12, 13), 1, 1, null, null, FIXED_CLOCK.instant())));
+        rosterService.reconcileExistingHolidays(1L, orgAuth("ROSTER.GENERATE"));
+        verify(holidays, times(1)).saveAndFlush(any(Holiday.class));
     }
 
     @Test

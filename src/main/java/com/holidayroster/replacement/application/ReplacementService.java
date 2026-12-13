@@ -59,6 +59,17 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Manages employee replacement requests and manager approval/rejection decisions.
+ *
+ * <p>Key business rules:
+ * <ul>
+ *   <li>Employees may submit requests only for their own today/future {@code PUBLISHED} {@code PRIMARY} assignments.</li>
+ *   <li>Approvals enforce scoped {@code REPLACEMENT.APPROVE} authority and recusal (managers cannot approve their own request).</li>
+ *   <li>When approved, the designated eligible and available {@code STANDBY} employee is immediately promoted to {@code PRIMARY}
+ *       on a newly published {@link RosterVersion}, with atomic outbox notifications and standby vacancy backfill/tracking.</li>
+ * </ul>
+ */
 @Service
 public class ReplacementService {
     private static final String APPROVAL = "REPLACEMENT.APPROVE";
