@@ -119,7 +119,13 @@ export function hasRole(roleCode) {
 }
 
 export function canApproveReplacements() {
-  return hasPermission('REPLACEMENT.APPROVE');
+  return (
+    hasRole('MANAGER') &&
+    !hasRole('ADMIN') &&
+    !hasRole('TEAM_LEAD') &&
+    !hasRole('MEMBER') &&
+    hasPermission('REPLACEMENT.APPROVE')
+  );
 }
 
 /**

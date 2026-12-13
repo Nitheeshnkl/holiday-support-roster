@@ -429,7 +429,11 @@ export async function renderRosterOverviewPage({ container, params, query, sessi
   let holidayDateFilter = '';
 
   const canReportUnavail = hasPermission('REPLACEMENT.REQUEST_OWN');
-  const canHandover = hasPermission('HANDOVER.CREATE');
+  const canHandover =
+    hasPermission('HANDOVER.CREATE') &&
+    (hasRole('TEAM_LEAD') || hasRole('MEMBER')) &&
+    !hasRole('ADMIN') &&
+    !hasRole('MANAGER');
 
   const host = el('div', { className: 'stack' });
   container.appendChild(host);

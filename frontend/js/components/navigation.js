@@ -77,7 +77,7 @@ export function getNavigationSections(user) {
       icon: 'repeat',
       tourKey: 'nav-my-replacements',
     });
-  } else if (canApproveReplacements() || hasPermission('REPLACEMENT.APPROVE')) {
+  } else if (canApproveReplacements()) {
     scheduling.push({
       label: 'Replacement Requests',
       path: '/replacements',
@@ -116,8 +116,12 @@ export function getNavigationSections(user) {
       tourKey: 'nav-duty-history',
     });
   }
-  if (hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE']) &&
-      (hasRole('TEAM_LEAD') || hasRole('MEMBER'))) {
+  if (
+    hasAnyPermission(['HANDOVER.READ', 'HANDOVER.CREATE']) &&
+    (hasRole('TEAM_LEAD') || hasRole('MEMBER')) &&
+    !hasRole('ADMIN') &&
+    !hasRole('MANAGER')
+  ) {
     operations.push({
       label: 'Handover',
       path: '/handover',

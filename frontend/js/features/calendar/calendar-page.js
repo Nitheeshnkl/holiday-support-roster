@@ -77,7 +77,11 @@ export async function renderCalendarPage({ container, query, session, navigate, 
   const canReadEmployees = hasPermission('ORG.USER.READ') && (hasScope('ORG') || hasScope('TEAM') || hasScope('OWN'));
   const canManageHolidays = hasPermission('CALENDAR.MANAGE');
   const canReportUnavail = hasPermission('REPLACEMENT.REQUEST_OWN');
-  const canHandover = hasPermission('HANDOVER.CREATE');
+  const canHandover =
+    hasPermission('HANDOVER.CREATE') &&
+    (hasRole('TEAM_LEAD') || hasRole('MEMBER')) &&
+    !hasRole('ADMIN') &&
+    !hasRole('MANAGER');
 
   let viewMode = query?.get('view') || 'month';
   if (!VIEWS.some((v) => v.id === viewMode)) viewMode = 'month';

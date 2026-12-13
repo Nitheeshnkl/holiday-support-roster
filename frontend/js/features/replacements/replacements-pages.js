@@ -222,17 +222,7 @@ export async function renderReplacementListPage({ container, navigate, signal })
 export async function renderCreateReplacementPage({ container, query, session, navigate, signal }) {
   const initialAssignmentId = query?.get('assignmentId') || '';
   const errBox = el('div', { className: 'stack-sm' });
-  const submitBtn = el('button', { type: 'submit', className: 'btn btn-primary' }, 'Submit unavailability request');
-
-  const assignmentIdField = createField({
-    name: 'originalAssignmentId',
-    label: 'Published assignment ID',
-    type: 'number',
-    min: 1,
-    value: initialAssignmentId,
-    required: true,
-    hint: 'Select an assignment below (when available) or enter the published assignment ID.',
-  });
+  const submitBtn = el('button', { type: 'submit', className: 'btn btn-primary', disabled: true }, 'Submit unavailability request');
 
   const pickerHost = el('div', { className: 'stack-sm' });
 
@@ -241,7 +231,6 @@ export async function renderCreateReplacementPage({ container, query, session, n
     { className: 'panel stack', novalidate: true },
     errBox,
     pickerHost,
-    assignmentIdField,
     createField({
       name: 'reason',
       label: 'Reason for unavailability',
@@ -289,6 +278,18 @@ export async function renderCreateReplacementPage({ container, query, session, n
     form
   );
 
+  const showNoEligibleState = (message) => {
+    clear(pickerHost);
+    submitBtn.disabled = true;
+    pickerHost.appendChild(
+      createAlert({
+        variant: 'info',
+        title: 'No upcoming PRIMARY assignments found',
+        message: message || 'You currently have no published PRIMARY holiday duties eligible for replacement.',
+      })
+    );
+  };
+
   if (hasPermission('DUTY.REPORT.READ') && session?.user?.employeeId != null) {
     historyApi
       .getDutyHistory({
@@ -304,12 +305,16 @@ export async function renderCreateReplacementPage({ container, query, session, n
           (a) => a.assignmentId != null && (a.slotType || 'PRIMARY') === 'PRIMARY'
         );
         if (ownPublished.length) {
+          const matchedInitial = ownPublished.some((a) => String(a.assignmentId) === String(initialAssignmentId))
+            ? String(initialAssignmentId)
+            : '';
           pickerHost.appendChild(
             createField({
-              name: 'publishedAssignmentPicker',
+              name: 'originalAssignmentId',
               label: 'Your upcoming PRIMARY duties',
               type: 'select',
-              value: initialAssignmentId,
+              required: true,
+              value: matchedInitial,
               options: [
                 { value: '', label: 'Select a PRIMARY assignment…' },
                 ...ownPublished.map((a) => ({
@@ -317,23 +322,18 @@ export async function renderCreateReplacementPage({ container, query, session, n
                   label: `${a.holidayName || `Holiday #${a.holidayId}`} (${formatIsoDate(a.holidayDate)}) · ${a.slotType || 'PRIMARY'} #${a.slotNumber ?? 1}`,
                 })),
               ],
-              onChange: (e) => {
-                const input = form.elements.namedItem('originalAssignmentId');
-                if (input && e.target.value) input.value = e.target.value;
-              },
             })
           );
+          submitBtn.disabled = false;
         } else {
-          pickerHost.appendChild(
-            createAlert({
-              variant: 'info',
-              title: 'No upcoming PRIMARY assignments found',
-              message: 'You currently have no published PRIMARY holiday duties eligible for replacement.',
-            })
-          );
+          showNoEligibleState();
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!signal?.aborted) showNoEligibleState('Unable to load eligible PRIMARY assignments right now.');
+      });
+  } else {
+    showNoEligibleState();
   }
 
   bindFormValidation(form, {
@@ -341,6 +341,13 @@ export async function renderCreateReplacementPage({ container, query, session, n
     onSubmitValid: async (fd) => {
       clearServerFieldErrors(form);
       clear(errBox);
+      const selectedAssignmentId = Number(fd.get('originalAssignmentId'));
+      if (!selectedAssignmentId) {
+        errBox.appendChild(
+          createAlert({ variant: 'error', title: 'Assignment required', message: 'Select an eligible PRIMARY assignment to continue.' })
+        );
+        return;
+      }
       const confirmed = await confirmDialog({
         title: 'Submit unavailability request?',
         message: 'Your current published assignment stays active until an authorized Manager approves a valid replacement.',

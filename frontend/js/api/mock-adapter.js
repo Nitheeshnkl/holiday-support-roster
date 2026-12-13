@@ -143,7 +143,7 @@ function createInitialState() {
         password: 'Approver#2026',
         employeeId: 104,
         displayName: 'Noah Brooks',
-        roles: ['MEMBER'],
+        roles: ['MANAGER'],
         permissions: [...APPROVER_PERMISSIONS],
         scopes: ['ORG', 'OWN'],
         active: true,
@@ -1833,8 +1833,15 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
     return saveIdempotent(201, clone(created));
   }
 
+  const isManagerApproverRole = (acc) =>
+    acc.roles.includes('MANAGER') &&
+    !acc.roles.includes('ADMIN') &&
+    !acc.roles.includes('TEAM_LEAD') &&
+    !acc.roles.includes('MEMBER');
+
   m = path.match(/^\/replacement-requests\/(\d+)\/candidates$/);
   if (m && method === 'GET') {
+    if (!isManagerApproverRole(account)) return makeError(403, 'FORBIDDEN', 'Only Managers may view replacement candidates.');
     if (!hasPerm(account, 'REPLACEMENT.APPROVE')) return makeError(403, 'FORBIDDEN', 'REPLACEMENT.APPROVE required.');
     const req = state.replacementRequests.find((r) => r.id === Number(m[1]));
     if (!req) return makeError(404, 'NOT_FOUND', 'Replacement request not found.');
@@ -1869,6 +1876,7 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
 
   m = path.match(/^\/replacement-requests\/(\d+)\/decision$/);
   if (m && method === 'POST') {
+    if (!isManagerApproverRole(account)) return makeError(403, 'FORBIDDEN', 'Only Managers may approve or reject replacement requests.');
     if (!hasPerm(account, 'REPLACEMENT.APPROVE')) return makeError(403, 'FORBIDDEN', 'REPLACEMENT.APPROVE required.');
     const req = state.replacementRequests.find((r) => r.id === Number(m[1]));
     if (!req) return makeError(404, 'NOT_FOUND', 'Replacement request not found.');
@@ -2002,7 +2010,13 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
   }
 
   // --- HANDOVER ---
+  const canUseHandoverRole = (acc) =>
+    (acc.roles.includes('TEAM_LEAD') || acc.roles.includes('MEMBER')) &&
+    !acc.roles.includes('ADMIN') &&
+    !acc.roles.includes('MANAGER');
+
   if (method === 'GET' && path === '/handover-reports') {
+    if (!canUseHandoverRole(account)) return makeError(403, 'FORBIDDEN', 'Handover access is restricted to Team Leads and Members.');
     if (!hasAnyPerm(account, ['HANDOVER.READ', 'HANDOVER.CREATE'])) return makeError(403, 'FORBIDDEN', 'HANDOVER.READ required.');
     let items = state.handoverReports;
     if (query?.assignmentId) items = items.filter((h) => h.assignmentId === Number(query.assignmentId));
@@ -2010,6 +2024,7 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
   }
 
   if (method === 'POST' && path === '/handover-reports') {
+    if (!canUseHandoverRole(account)) return makeError(403, 'FORBIDDEN', 'Handover access is restricted to Team Leads and Members.');
     if (!hasPerm(account, 'HANDOVER.CREATE')) return makeError(403, 'FORBIDDEN', 'HANDOVER.CREATE required.');
     const created = {
       id: nextId(),
@@ -2030,6 +2045,7 @@ export async function mockTransport({ path, method, query = null, headers = {}, 
 
   m = path.match(/^\/handover-reports\/(\d+)$/);
   if (m && method === 'GET') {
+    if (!canUseHandoverRole(account)) return makeError(403, 'FORBIDDEN', 'Handover access is restricted to Team Leads and Members.');
     if (!hasPerm(account, 'HANDOVER.READ')) return makeError(403, 'FORBIDDEN', 'HANDOVER.READ required.');
     const report = state.handoverReports.find((h) => h.id === Number(m[1]));
     if (!report) return makeError(404, 'NOT_FOUND', 'Handover report not found.');

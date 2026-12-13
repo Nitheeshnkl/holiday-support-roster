@@ -229,6 +229,7 @@ public class ReplacementService {
 
     @Transactional(readOnly = true)
     public Page<CandidateView> candidates(long requestId, int page, int pageSize, Authentication actor) {
+        requireManagerApproverRole(actor);
         ReplacementRequest request = visibleRequest(requestId, actor);
         UserAccount account = accountFor(actor);
         Assignment original = assignment(request.getOriginalAssignmentId());
@@ -254,6 +255,7 @@ public class ReplacementService {
     @Transactional
     public RequestView decide(long requestId, DecisionInput input, String ifMatch,
                               String idempotencyKey, Authentication actor) {
+        requireManagerApproverRole(actor);
         validateIdempotencyKey(idempotencyKey);
         if (input == null) {
             throw new OrganizationService.OrganizationValidationException("A decision payload is required.");
@@ -608,6 +610,16 @@ public class ReplacementService {
             }
         }
         return null;
+    }
+
+    private void requireManagerApproverRole(Authentication actor) {
+        boolean allowed = authorization.hasRole(actor, "MANAGER")
+                && !authorization.hasRole(actor, "ADMIN")
+                && !authorization.hasRole(actor, "TEAM_LEAD")
+                && !authorization.hasRole(actor, "MEMBER");
+        if (!allowed) {
+            throw new AccessDeniedException("Only Managers may approve or reject replacement requests.");
+        }
     }
 
     private ApprovalAuthorityGrant requireActiveApprovalGrant(UserAccount approver, ReplacementRequest request,

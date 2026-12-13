@@ -238,7 +238,7 @@ export async function renderHolidaysPage({ container, navigate, signal }) {
           )
         : null
     ),
-    canBulkImport ? bulkPanel : null,
+    ...(canBulkImport ? [bulkPanel] : []),
     el('search', {}, filterForm),
     el('div', { className: 'tablist', role: 'tablist', 'aria-label': 'Holiday view mode' }, listBtn, calBtn),
     listHost

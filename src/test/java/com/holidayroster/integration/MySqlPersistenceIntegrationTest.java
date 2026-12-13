@@ -555,6 +555,7 @@ class MySqlPersistenceIntegrationTest {
                 new SimpleGrantedAuthority("SCOPE:OWN:" + requesterEmployee),
                 new SimpleGrantedAuthority("REPLACEMENT.REQUEST_OWN")));
         var approver = new UsernamePasswordAuthenticationToken("approver-" + suffix, "n/a", List.of(
+                new SimpleGrantedAuthority("ROLE_MANAGER"),
                 new SimpleGrantedAuthority("SCOPE:OWN:" + approverEmployee),
                 new SimpleGrantedAuthority("REPLACEMENT.APPROVE")));
         var request = replacementService.create(primaryAssignmentId, "Unavailable on this date",

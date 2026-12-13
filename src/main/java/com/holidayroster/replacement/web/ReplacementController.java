@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,6 +51,7 @@ public class ReplacementController {
 
     @GetMapping({"/api/v1/replacement-requests/{requestId}/candidates",
             "/api/v2/replacement-requests/{requestId}/candidates"})
+    @PreAuthorize("hasRole('MANAGER') and !hasRole('ADMIN') and !hasRole('TEAM_LEAD') and !hasRole('MEMBER')")
     public CandidateList candidates(@PathVariable long requestId,
                                     @RequestParam(defaultValue = "0") @Min(0) int page,
                                     @RequestParam(defaultValue = "25") @Min(1) @Max(100) int pageSize,
@@ -60,6 +62,7 @@ public class ReplacementController {
 
     @PostMapping({"/api/v1/replacement-requests/{requestId}/decision",
             "/api/v2/replacement-requests/{requestId}/decision"})
+    @PreAuthorize("hasRole('MANAGER') and !hasRole('ADMIN') and !hasRole('TEAM_LEAD') and !hasRole('MEMBER')")
     public ReplacementService.RequestView decide(@PathVariable long requestId,
                                                  @Valid @RequestBody DecisionInput input,
                                                  @RequestHeader("If-Match") String ifMatch,

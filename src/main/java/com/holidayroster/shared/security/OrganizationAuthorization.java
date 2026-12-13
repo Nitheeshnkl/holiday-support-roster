@@ -35,6 +35,14 @@ public class OrganizationAuthorization {
                 && has(authentication.getAuthorities(), ORGANIZATION_SCOPE);
     }
 
+    public boolean hasRole(Authentication authentication, String roleCode) {
+        if (authentication == null || !authentication.isAuthenticated() || roleCode == null || roleCode.isBlank()) {
+            return false;
+        }
+        String authority = roleCode.startsWith("ROLE_") ? roleCode : "ROLE_" + roleCode;
+        return has(authentication.getAuthorities(), authority);
+    }
+
     /** Scope authorities are resolved from trusted server-side role, relationship and grant data. */
     public Set<Long> teamScopes(Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) return Set.of();

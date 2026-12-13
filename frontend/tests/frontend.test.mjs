@@ -164,14 +164,41 @@ test('session-store separates role names from REPLACEMENT.APPROVE and enforces F
     user: {
       id: 20,
       employeeId: 200,
-      displayName: 'Authorized Approver',
-      roles: ['TEAM_LEAD'],
+      displayName: 'Authorized Manager Approver',
+      roles: ['MANAGER'],
       permissions: ['REPLACEMENT.APPROVE'],
-      scopes: ['TEAM:1'],
+      scopes: ['ORGANISATION'],
     },
-    onboarding: { walkthroughs: [] },
   });
   assert.equal(canApproveReplacements(), true);
+
+  for (const deniedRole of ['ADMIN', 'TEAM_LEAD', 'MEMBER']) {
+    setSession({
+      csrfToken: 'csrf-test-denied',
+      user: {
+        id: 21,
+        employeeId: 201,
+        displayName: `Non-Manager ${deniedRole}`,
+        roles: [deniedRole],
+        permissions: ['REPLACEMENT.APPROVE'],
+        scopes: ['TEAM:1'],
+      },
+    });
+    assert.equal(canApproveReplacements(), false, `${deniedRole} must not be treated as replacement approver`);
+  }
+
+  // Restore MANAGER approver session for recusal checks
+  setSession({
+    csrfToken: 'csrf-test-456',
+    user: {
+      id: 20,
+      employeeId: 200,
+      displayName: 'Authorized Manager Approver',
+      roles: ['MANAGER'],
+      permissions: ['REPLACEMENT.APPROVE'],
+      scopes: ['ORGANISATION'],
+    },
+  });
 
   // Recused as requester
   assert.equal(
@@ -1044,4 +1071,29 @@ test('Phase 6 Batch 2: Help & Onboarding UI, routes, and API clients are retired
   // Shift Handover remains intact
   assert.equal(fs.existsSync(path.join(frontendRoot, 'js/features/handover/handover-pages.js')), true);
   assert.equal(fs.existsSync(path.join(frontendRoot, 'js/api/handover.js')), true);
+});
+
+test('Phase 14: Handover auth, Manager-only replacement approval, replacement picker, and Holidays null fix', () => {
+  const appSource = fs.readFileSync(path.join(frontendRoot, 'js/app.js'), 'utf8');
+  const navSource = fs.readFileSync(path.join(frontendRoot, 'js/components/navigation.js'), 'utf8');
+  const calSource = fs.readFileSync(path.join(frontendRoot, 'js/features/calendar/calendar-page.js'), 'utf8');
+  const rosterSource = fs.readFileSync(path.join(frontendRoot, 'js/features/roster/roster-pages.js'), 'utf8');
+  const repSource = fs.readFileSync(path.join(frontendRoot, 'js/features/replacements/replacements-pages.js'), 'utf8');
+  const holSource = fs.readFileSync(path.join(frontendRoot, 'js/features/holidays/holidays-pages.js'), 'utf8');
+
+  // Handover: ADMIN and MANAGER excluded across routes, nav, calendar, and roster
+  assert.match(appSource, /\/handover[\s\S]*!hasRole\('ADMIN'\)\s*&&\s*!hasRole\('MANAGER'\)/);
+  assert.match(navSource, /HANDOVER\.READ[\s\S]*!hasRole\('ADMIN'\)\s*&&\s*!hasRole\('MANAGER'\)/);
+  assert.match(calSource, /canHandover[\s\S]*!hasRole\('ADMIN'\)\s*&&\s*!hasRole\('MANAGER'\)/);
+  assert.match(rosterSource, /canHandover[\s\S]*!hasRole\('ADMIN'\)\s*&&\s*!hasRole\('MANAGER'\)/);
+
+  // Replacement form: no raw numeric Published assignment ID input, submit disabled by default
+  assert.doesNotMatch(repSource, /label:\s*'Published assignment ID'/);
+  assert.match(repSource, /Submit unavailability request/);
+  assert.match(repSource, /disabled:\s*true/);
+  assert.match(repSource, /Your upcoming PRIMARY duties/);
+
+  // Holidays page: safe conditional spread instead of container.append(..., null, ...)
+  assert.doesNotMatch(holSource, /canBulkImport\s*\?\s*bulkPanel\s*:\s*null/);
+  assert.match(holSource, /\.\.\.\(canBulkImport\s*\?\s*\[bulkPanel\]\s*:\s*\[\]\)/);
 });
