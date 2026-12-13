@@ -28,7 +28,6 @@ export function getSnapshot() {
     session: state.session,
     csrfToken: state.csrfToken,
     user: state.session?.user ?? null,
-    onboarding: state.session?.onboarding ?? null,
     unreadCount: state.unreadCount,
     statusChecked: state.statusChecked,
   };
@@ -49,15 +48,6 @@ export function clearSession() {
   state.csrfToken = null;
   state.unreadCount = null;
   state.statusChecked = true;
-  notify();
-}
-
-export function updateOnboardingState(onboarding) {
-  if (!state.session) return;
-  state.session = {
-    ...state.session,
-    onboarding,
-  };
   notify();
 }
 

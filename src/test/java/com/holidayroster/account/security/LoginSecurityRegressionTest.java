@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 
 import com.holidayroster.account.application.AccountLifecycleService;
 import com.holidayroster.account.application.AccountPasswordService;
-import com.holidayroster.account.application.HelpOnboardingService;
 import com.holidayroster.account.web.SessionController;
 import com.holidayroster.audit.infrastructure.AuditEventRepository;
 import com.holidayroster.notification.application.EmailDeliveryService;
@@ -39,7 +38,7 @@ class LoginSecurityRegressionTest {
     void logoutInvalidatesSessionAndRemovesItsRegistryEntry() {
         SessionRegistry sessions = mock(SessionRegistry.class);
         SessionController controller = new SessionController(null, null, null, Clock.systemUTC(),
-                null, sessions, null, null);
+                null, sessions, null);
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpSession session = new MockHttpSession();
         request.setSession(session);
@@ -99,5 +98,33 @@ class LoginSecurityRegressionTest {
                 Instant.parse("2026-01-01T00:03:00Z"));
 
         assertThat(account.isLoginLocked(Instant.parse("2026-01-01T00:03:00Z"))).isFalse();
+    }
+
+    @Test
+    void sessionMeWorksWithoutOnboardingData() {
+        UserAccountRepository accounts = mock(UserAccountRepository.class);
+        EmployeeRepository employees = mock(EmployeeRepository.class);
+        UserAccount account = new UserAccount(1L, "employee", "employee@example.test",
+                "hash", Instant.parse("2026-01-01T00:00:00Z"));
+        Employee employee = mock(Employee.class);
+        when(employee.getDisplayName()).thenReturn("Demo Employee");
+        when(employees.findById(1L)).thenReturn(Optional.of(employee));
+        when(accounts.findByUsernameIgnoreCase("employee")).thenReturn(Optional.of(account));
+
+        SessionController controller = new SessionController(null, accounts, employees,
+                Clock.systemUTC(), null, mock(SessionRegistry.class), mock(LoginThrottleService.class));
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "employee", "n/a",
+                List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_MEMBER"),
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority("CALENDAR.READ"),
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE:OWN")));
+        var csrf = new org.springframework.security.web.csrf.DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", "csrf-123");
+
+        SessionController.SessionView view = controller.me(auth, csrf);
+
+        assertThat(view.csrfToken()).isEqualTo("csrf-123");
+        assertThat(view.user().roles()).containsExactly("ROLE_MEMBER");
+        assertThat(view.user().permissions()).containsExactly("CALENDAR.READ");
+        assertThat(view.user().scopes()).containsExactly("SCOPE:OWN");
     }
 }

@@ -641,6 +641,8 @@ public class OrganizationService {
         return saved;
     }
 
+    /** @deprecated Legacy v1 compatibility method using {@code displayName}; prefer {@link #createEmployee}. */
+    @Deprecated(since = "v2", forRemoval = false)
     @Transactional
     public Employee createLegacyEmployee(String code, String displayName, String email,
             LocalDate employmentStart, LocalDate employmentEnd, boolean rotationEligible,
@@ -654,6 +656,8 @@ public class OrganizationService {
         return employees.save(employee);
     }
 
+    /** @deprecated Legacy v1 compatibility method using {@code displayName}; prefer {@link #updateEmployee}. */
+    @Deprecated(since = "v2", forRemoval = false)
     @Transactional
     public Employee updateLegacyEmployee(Long employeeId, String ifMatch, String code,
             String displayName, String email, LocalDate employmentStart, LocalDate employmentEnd,

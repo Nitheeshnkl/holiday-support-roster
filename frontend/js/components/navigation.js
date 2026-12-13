@@ -135,15 +135,6 @@ export function getNavigationSections(user) {
       tourKey: 'nav-audit',
     });
   }
-  if (hasAnyPermission(['HELP.READ', 'HELP.MANAGE'])) {
-    operations.push({
-      label: 'Help Centre',
-      path: '/help',
-      matchPrefix: '/help',
-      icon: 'help',
-      tourKey: 'nav-help',
-    });
-  }
 
   const sections = [{ title: 'Workspace', items: workspace }];
   if (scheduling.length) sections.push({ title: 'Scheduling', items: scheduling });

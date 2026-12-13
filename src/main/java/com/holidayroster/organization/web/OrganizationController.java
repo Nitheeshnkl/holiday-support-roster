@@ -27,6 +27,13 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import jakarta.validation.constraints.Max;
 
+/**
+ * Legacy {@code /api/v1} organization endpoints retained for backwards compatibility.
+ *
+ * @deprecated Prefer {@link OrganizationV2Controller} ({@code /api/v2}) for new integrations;
+ *     note that {@code /api/v1/employees} preserves its {@code displayName} contract.
+ */
+@Deprecated(since = "v2", forRemoval = false)
 @RestController
 @RequestMapping("/api/v1")
 public class OrganizationController {

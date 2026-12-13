@@ -154,7 +154,6 @@ export function renderAppShell({
   sidebarCollapsed = false,
   onToggleSidebar,
   onNavigate,
-  onOpenOnboarding,
   onLogout,
   signal,
 } = {}) {
@@ -551,27 +550,6 @@ export function renderAppShell({
     utilities.push(el('div', { className: 'header-popover-anchor' }, notifBtn, notifPopover));
   }
 
-  // Contextual Guide Launcher
-  if (session?.onboarding?.walkthroughs?.length) {
-    utilities.push(
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn-ghost btn-sm',
-          dataset: { tour: 'header-guide' },
-          'aria-label': 'Guide',
-          onClick: () => {
-            closeOpenPopover();
-            onOpenOnboarding?.();
-          },
-        },
-        svgIcon('compass', { size: 17 }),
-        el('span', { className: 'app-header__btn-label' }, 'Guide')
-      )
-    );
-  }
-
   // Account Menu Popover (keeps mobile header single-row cleanly)
   const rolesText = Array.isArray(user?.roles) && user.roles.length ? user.roles.join(', ') : 'Member';
   const scopesText = Array.isArray(user?.scopes) && user.scopes.length ? user.scopes.join(', ') : 'OWN';
@@ -608,37 +586,6 @@ export function renderAppShell({
       svgIcon('lock', { size: 16 }),
       el('span', {}, 'Account & Security')
     ),
-    hasAnyPermission(['HELP.READ', 'HELP.MANAGE'])
-      ? el(
-          'a',
-          {
-            href: '/help',
-            className: 'btn btn-ghost btn-sm account-menu__link',
-            onClick: (e) => {
-              e.preventDefault();
-              closeOpenPopover();
-              onNavigate('/help');
-            },
-          },
-          svgIcon('help', { size: 16 }),
-          el('span', {}, 'Help Centre')
-        )
-      : null,
-    session?.onboarding?.walkthroughs?.length
-      ? el(
-          'button',
-          {
-            type: 'button',
-            className: 'btn btn-ghost btn-sm account-menu__link',
-            onClick: () => {
-              closeOpenPopover();
-              onOpenOnboarding?.();
-            },
-          },
-          svgIcon('compass', { size: 16 }),
-          el('span', {}, 'Restart walkthrough')
-        )
-      : null,
     el(
       'button',
       {
