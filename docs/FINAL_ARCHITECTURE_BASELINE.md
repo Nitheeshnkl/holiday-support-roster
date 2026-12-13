@@ -1,5 +1,8 @@
 # Holiday Support Roster — Final Architecture Baseline (Stage A)
 
+> [!NOTE]
+> **Historical Snapshot (Stage A / Pre-Phase 6):** This document records the Stage A baseline architecture, module inventory, InnoDB row-count estimates, and test counts prior to Phase 6 simplification. Component lists and measurements below reflect that historical snapshot; subsequent changes (Help/Onboarding code retirement, `/api/v1/**` deprecation headers, and Phase 14 authorization alignment) are documented in the Phase 6–19 reports.
+
 **Generated:** 2026-12-13  
 **Git Branch / HEAD:** `main` (`6ddd8ae final-eddition`, local uncommitted edit in `docs/Master prompt`)  
 **Database:** MySQL 9.7 (`holiday_roster_dev`), Flyway `V1`–`V31` applied (`47` tables)
